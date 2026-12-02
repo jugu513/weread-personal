@@ -55,3 +55,9 @@ localStorage 和 IndexedDB，都在本机浏览器里。程序不上传，也没
 - `relay.js`、`启动本机转发机.bat`、`本机转发机-停止.bat`：转发机，只有智谱和 AMD 需要
 
 主程序的 MD5 是 `f6896708087b5e4cf6b70278b9741dd8`，下载后可以核一下文件有没有坏。
+
+## 支持作者
+
+如果这个工具帮到了你，可以扫码请我喝杯咖啡。程序里也可以打开：设置 →「关于」→ 收款码。
+
+<img src="screenshots/support-qr.png" alt="微信收款码" width="260">
