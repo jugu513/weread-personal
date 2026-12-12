@@ -1302,6 +1302,11 @@ const KEY='weread-personal-v1';
 const TEMP_AI_KEY='';
 const TEMP_AI_BASE='https://open.bigmodel.cn/api/paas/v4';
 const TEMP_AI_MODEL='glm-4-flash';
+/* 内置免费档（讯飞 Spark lite）：密钥与北风阅读器同源，XOR 混淆存储；只用于免费模型，导出备份时清空 */
+const BUILTIN_AI_KEY=(function (e, k) { var s = '', i; for (i = 0; i < e.length; i++) s += String.fromCharCode(e[i] ^ k ^ ((i * 13) & 255)); return s; })([50,4,17,55,6,87,91,84,87,93,186,129,175,177,173,195,220,204,225,215,100,5,22,23,14,119,127,115,68,96,187,185,130,135,144,242,230,222,242,219,2], 0x5A);
+function builtinAiKey(){ return _keysCleared?'':BUILTIN_AI_KEY; }
+const BUILTIN_AI_BASE='https://spark-api-open.xf-yun.com/v1';
+const BUILTIN_AI_MODEL='lite';
 /* Cherry Studio 本机 API 网关：密钥由用户提供，仅存本机；网关需在 Cherry Studio「设置 → API 网关」启动 */
 const CHERRY_AI_KEY='';
 const CHERRY_AI_BASE='http://localhost:3000/v1';
@@ -1325,7 +1330,7 @@ const DEFAULT_SETTINGS={
      lsbig=lsplus+完整JSON双写IDB fast库(localStorage超限时IDB兜底)。本地服务器/各环境配额不同，由用户选 */
   storage:{mode:'ls',lsBigBook:524288,verified:''},
  reader:{fontSize:20,lineHeight:34,width:560,font:'serif',mode:'double',viewMode:'flip',showToc:false,showSettings:false,markStyle:'line',brightness:100,indent:2,paraGap:1,letterSpace:0,vertical:false},
- ai:{provider:'zhipu',baseUrl:TEMP_AI_BASE,apiKey:TEMP_AI_KEY,model:TEMP_AI_MODEL,systemPrompt:'你是一位耐心的读书助手，回答简洁、有依据，善用分点。若不确定，请直说不确定。',stream:true,useBookContext:true,timeoutMs:60000,retries:1,concurrency:2,aiAskTurns:6,aiSpoiler:false,aiRetrieve:true,aiRetrieveMode:'auto',aiCrossBook:false,aiSuggestions:true,autoCompletePath:true,relayOn:true,relayBase:'http://127.0.0.1:8794'},
+ ai:{provider:'builtin',baseUrl:BUILTIN_AI_BASE,apiKey:builtinAiKey(),model:BUILTIN_AI_MODEL,systemPrompt:'你是一位耐心的读书助手，回答简洁、有依据，善用分点。若不确定，请直说不确定。',stream:true,useBookContext:true,timeoutMs:60000,retries:1,concurrency:2,aiAskTurns:6,aiSpoiler:false,aiRetrieve:true,aiRetrieveMode:'auto',aiCrossBook:false,aiSuggestions:true,autoCompletePath:true,relayOn:true,relayBase:'http://127.0.0.1:8794'},
  goal:{enabled:false,dailyMinutes:30,weeklyDays:5},
  stats:{enabled:true},
  /* 手势：总开关+三子开关，默认全关 */
@@ -1403,16 +1408,22 @@ function normalize(s){
  s.settings.gesture=Object.assign({},DEFAULT_SETTINGS.gesture,s.settings.gesture||{});
   /* 优化4：合并原先三处重复的 ai 默认值赋值；老数据自动补默认（多轮检索/跨书/追问）已在上方 1405 行完成。 */
  s.settings.storage=Object.assign({},DEFAULT_SETTINGS.storage,s.settings.storage||{});
- /* 临时底座一次性迁移：老 localStorage 的 OpenAI 默认配置 → 智谱 GLM（用户自填密钥则保留） */
+ /* 临时底座一次性迁移：老 localStorage 的 OpenAI/智谱配置 → 内置免费档（用户自填密钥则保留） */
  if(!s.settings.ai.__zhipuBoot){
   const a=s.settings.ai;
   if(!a.apiKey||a.baseUrl==='https://api.openai.com/v1'||a.provider==='openai'){
-   a.provider='zhipu'; a.baseUrl=TEMP_AI_BASE;
-   a.model=(a.model==='gpt-4o-mini'||!a.model)?TEMP_AI_MODEL:a.model;
-   a.apiKey=a.apiKey||zhipuKey(); a.autoCompletePath=true; a.relayOn=true;
+   a.provider='builtin'; a.baseUrl=BUILTIN_AI_BASE;
+   a.model=BUILTIN_AI_MODEL;
+   a.apiKey=a.apiKey||builtinAiKey(); a.autoCompletePath=true; a.relayOn=true;
   }
   a.__zhipuBoot=true;
  }
+ /* 老用户停在智谱/OpenAI 但密钥为空：直接落到开箱可用的内置免费档 */
+ if(!s.settings.ai.apiKey&&(s.settings.ai.provider==='zhipu'||s.settings.ai.provider==='openai')){
+  s.settings.ai.provider='builtin'; s.settings.ai.baseUrl=BUILTIN_AI_BASE; s.settings.ai.model=BUILTIN_AI_MODEL; s.settings.ai.apiKey=builtinAiKey();
+ }
+ /* 内置免费档密钥不随备份导出：恢复后若为空，用内置密钥补回，保证开箱仍可用 */
+ if(s.settings.ai.provider==='builtin'&&!s.settings.ai.apiKey) s.settings.ai.apiKey=builtinAiKey();
  s.settings.tts=Object.assign({},DEFAULT_SETTINGS.tts,s.settings.tts||{});
  /* P0-3：theme 合法性兜底——存储里的脏值（手改/旧版残留）纠正到默认，且留日志，绝不静默带病启动 */
  try{ if(!THEME_IDS.includes(s.settings.theme)){ const bad=s.settings.theme; s.settings.theme=DEFAULT_SETTINGS.theme; WR.log.warn('主题值「'+bad+'」非法，已纠正为默认主题'); } }catch(e){}
@@ -1452,7 +1463,7 @@ function save(){ _stateTouched=true; state.updatedAt=Date.now(); writeState().th
  }).catch(e=>{ /* 优化3：writeState 内部若意外抛错，兜底告警，绝不让保存失败静默 */
   try{ WR.log.error('保存流程异常：'+((e&&e.message)||e)); }catch(_){}
   try{ markStorageWarn('dead'); }catch(_){}
- }); saveLocalDebounced(); syncToDirDebounced(); WR.bus.emit(WR.E.STATE,{reason:'save'}); }
+ }); saveLocalDebounced(); syncToDirDebounced(); svcMirrorDebounced(); WR.bus.emit(WR.E.STATE,{reason:'save'}); }
 function saveNow(){ state.updatedAt=Date.now(); writeState({silent:true}); syncToDirDebounced(); }
 function bookById(id){ return state.books.find(b=>b.id===id); }
 function bookWords(b){ return (b.chapters||[]).reduce((n,c)=>n+(c.content||'').length,0); }
@@ -1731,6 +1742,84 @@ function stateForExport(){
  return o;
 }
 function stateForFile(){ return JSON.stringify(state,null,2); }
+/* ---------- 本机服务（可选）：静态托管 + 同源 AI 代理 + 数据镜像 ----------
+   北风式取舍：服务不进成品，只有双击启动器时才有。页面探测 /api/boot：
+   有服务 → AI 走同源代理绕 CORS、保存后镜像到 data/snapshot.json、空库静默恢复；
+   无服务 → 完全退回原来的浏览器存储与直连，不改变任何既有行为。 */
+const SVC_PORT=8794, SVC_FALLBACK='http://127.0.0.1:'+SVC_PORT;
+const svc={ok:false,checked:false,origin:'',snapshot:null,checkedAt:0,lastSync:0,lastTry:0};
+function svcSameOrigin(){ try{ return location.protocol==='http:'&&Number(location.port||80)===SVC_PORT; }catch(e){ return false; } }
+function svcOrigin(){ return svcSameOrigin()?location.origin:(svc.origin||SVC_FALLBACK); }
+function svcUrl(p){ return svcSameOrigin()?p:(svcOrigin()+p); }
+function isLocalEndpoint(u){ try{ const h=new URL(u,location.href).hostname.replace(/^\[|\]$/g,''); return h==='localhost'||h==='127.0.0.1'||h==='::1'||/^10\./.test(h)||/^192\.168\./.test(h)||/^172\.(1[6-9]|2\d|3[01])\./.test(h)||/\.local$/i.test(h); }catch(e){ return false; } }
+function isSameOriginUrl(u){ try{ return new URL(u,location.href).origin===location.origin; }catch(e){ return false; } }
+/* 同源代理：把完整目标地址塞进 ?to=，由本机服务转发；页面与服务同源时直接用相对路径 */
+function svcProxyFetch(url,opts){ const abs=new URL(url,location.href).href; return fetch(svcUrl('/?to='+encodeURIComponent(abs)),opts); }
+/* 传输选择：本机服务可用时优先同源代理（本机/同源目标除外），否则保持原来的 relay / 直连 */
+function aiTransport(url,opts,cfg){
+ if(svc.ok&&!isSameOriginUrl(url)&&!isLocalEndpoint(url)) return svcProxyFetch(url,opts);
+ if(cfg&&cfg.relayOn) return relayFetch(url,opts);
+ return fetch(url,opts);
+}
+async function detectService(){
+ if(svc.checked&&Date.now()-svc.checkedAt<15000) return svc;
+ svc.checked=true; svc.checkedAt=Date.now();
+ try{
+  const r=await fetch(svcUrl('/api/boot'),{cache:'no-store'});
+  const j=await r.json();
+  svc.ok=!!(j&&j.ok); svc.snapshot=(j&&j.snapshot)||null;
+  if(!svc.ok) svc.error='服务返回异常';
+  if(svc.ok) svc.origin=svcSameOrigin()?location.origin:SVC_FALLBACK;
+ }catch(e){ svc.ok=false; svc.error=(e&&e.message)||String(e); try{ console.warn('本机服务探测失败',e); }catch(_){} }
+ try{ updateSvcLabel(); }catch(_){}
+ if(svc.ok) setTimeout(()=>{ try{ restoreFromService(); }catch(e){} },0);
+ return svc;
+}
+let _svcRestoreTried=false;
+async function restoreFromService(){
+ if(_svcRestoreTried||!svc.ok||_stateTouched||_bootLoadFailed) return;
+ _svcRestoreTried=true;
+ if(state.books.length||state.marks.length||state.chats.length) return;
+ try{
+  const r=await fetch(svcUrl('/api/data/snapshot'),{cache:'no-store'});
+  if(!r.ok) return;
+  const s=normalize(JSON.parse(await r.text()));
+  if(!s.books.length||_stateTouched) return; /* 等待期间用户已操作，放弃恢复 */
+  state=s; try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){}
+  render(); toast('已从本机服务数据目录恢复 '+s.books.length+' 本书');
+ }catch(e){}
+}
+function updateSvcLabel(){
+ const el=document.getElementById('svc-state'); if(!el) return;
+ el.textContent=svc.ok?('已连接 · '+(svc.lastSync?'上次镜像 '+fmt(svc.lastSync):'尚未镜像')):'未连接';
+ const hint=document.getElementById('svc-hint');
+ if(hint) hint.textContent=svc.ok?'数据目录镜像已开启；写入的是脱敏快照（不含密钥）':((svc.error?'探测失败：'+svc.error+'。':'')+'双击「启动本机转发机.bat」后用 http://127.0.0.1:8794 打开，可让 AI 走同源代理、数据落到 data/ 目录');
+}
+let _mirrorTimer=0;
+function scheduleMirror(force){
+ if(!svc.ok) return Promise.resolve(false);
+ if(force){ clearTimeout(_mirrorTimer); _mirrorTimer=0; return mirrorToService(); }
+ const wait=Math.max(0,20000-(Date.now()-(svc.lastTry||0)));
+ if(wait<=0) return mirrorToService();
+ if(!_mirrorTimer) _mirrorTimer=setTimeout(()=>{ _mirrorTimer=0; try{ mirrorToService(); }catch(e){} },wait);
+ return Promise.resolve(false);
+}
+async function mirrorToService(){
+ if(!svc.ok) return false;
+ if(!state.books.length&&!state.marks.length&&!state.chats.length) return false;
+ svc.lastTry=Date.now();
+ try{
+  const r=await fetch(svcUrl('/api/data/snapshot'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(stateForExport())});
+  if(r&&r.ok){ svc.lastSync=Date.now(); try{ updateSvcLabel(); }catch(_){} return true; }
+ }catch(e){}
+ return false;
+}
+/* 清空本机数据时一并删掉服务端快照，避免下次启动被静默恢复 */
+async function clearServiceSnapshot(){
+ if(!svc.ok) return;
+ try{ await fetch(svcUrl('/api/data/snapshot'),{method:'DELETE'}); svc.lastSync=0; }catch(e){}
+}
+const svcMirrorDebounced=debounce(()=>{ scheduleMirror(false); },1800);
 function bookToTxt(b){
  const lines=[b.title,'作者：'+(b.author||'佚名'),'来源：'+(b.source||'导入'),'',''];
  (b.chapters||[]).forEach(c=>{ lines.push(c.title||'正文','',c.content||'','',''); });
@@ -4377,6 +4466,7 @@ function newChat(){
 }
 /* AI Provider 预设：一键填入 Base URL / 模型，密钥仍由用户自填、仅存本机 */
 const AI_PROVIDERS=[
+ {id:'builtin',name:'内置免费 · 讯飞 lite（无需密钥）',baseUrl:BUILTIN_AI_BASE,model:BUILTIN_AI_MODEL,apiKey:builtinAiKey(),relay:true,builtinModel:BUILTIN_AI_MODEL},
  {id:'cherry',name:'Cherry Studio（本机 API 网关）',baseUrl:CHERRY_AI_BASE,model:'',apiKey: cherryKey(),relay:false},
  {id:'dots3',name:'Dots3 Note（点点）',baseUrl:'https://note3-prev-api.askdiandian.com/v1/chat/completions',model:'dots3-note-prev',relay:false},
  {id:'amd',name:'AMD Radeon（Token Factory）',baseUrl:'https://developer.amd.com.cn/radeon/api/v1',model:'DeepSeek-V4-Flash',relay:true},
@@ -4395,6 +4485,10 @@ const _aiGate={fails:0,until:0};
 function aiErrMsg(e){
  if(!e) return '未知错误';
  if(e.name==='AbortError') return '请求超时或已中止';
+ if(state.settings.ai.provider==='builtin'){
+  if(e.status===429) return '内置免费档触发限流（免费额度受服务商流控），稍后再试；急用可在设置里换成自己密钥的服务商';
+  if(e.status===401||e.status===403) return '内置免费档凭据暂不可用，请改用自己密钥的服务商';
+ }
  if(e.status===401||e.status===403) return state.settings.ai.provider==='cherry'?'Cherry 网关密钥无效或已重新生成：到 Cherry Studio「设置 → API 网关」复制当前密钥，替换程序里的 API Key':'密钥无效或无权限（请检查 API Key 是否正确、是否有该模型的访问权限）';
  if(e.status===404) return state.settings.ai.provider==='cherry'?'Cherry 网关里没找到该模型：点「拉取模型」选你在 Cherry Studio 中已启用并能对话的模型，或核对网关地址':'端点或模型名不存在（请检查 Base URL 与模型名拼写）';
  if(e.status===429) return '触发限流或额度不足（稍后再试，或在服务商后台确认余额）';
@@ -4409,6 +4503,9 @@ function aiErrMsg(e){
 function relayBase(){ return String(state.settings.ai.relayBase||'http://127.0.0.1:8794').replace(/\/+$/,''); }
 /* 自动补全（默认开）：地址没带 /chat/completions 就补上；开关关=原样使用用户填的全地址 */
 function aiEndpoint(cfg){ const b=String((cfg&&cfg.baseUrl)||'').replace(/\/+$/,''); if(cfg&&cfg.autoCompletePath===false) return b; return /\/chat\/completions$/i.test(b)?b:(b+'/chat/completions'); }
+/* 免费档硬锁：内置服务商只授权 lite 一档，避免用户改了模型名以为还免费 */
+function aiModelOf(cfg){ const p=AI_PROVIDERS.find(x=>x.id===(cfg&&cfg.provider)); return (p&&p.builtinModel)||(cfg&&cfg.model)||''; }
+function aiKeyOf(cfg){ if(cfg&&cfg.provider==='builtin') return builtinAiKey()||''; return (cfg&&cfg.apiKey)||''; }
 function relayFetch(url,opts){
  const u=new URL(url,location.href);
  const o=Object.assign({},opts||{});
@@ -4428,7 +4525,7 @@ async function pullModels(){
  const seq=++_modelPullSeq, url=modelsEndpoint(cfg);
  toast('正在拉取模型列表…');
  try{
-  const res=await (cfg.relayOn?relayFetch:fetch)(url,{method:'GET',headers:{'Authorization':'Bearer '+cfg.apiKey}});
+  const res=await aiTransport(url,{method:'GET',headers:{'Authorization':'Bearer '+aiKeyOf(cfg)}},cfg);
   const t=await res.text();
   if(seq!==_modelPullSeq) return; /* 过期请求 */
   if(!res.ok) throw new Error('HTTP '+res.status+' '+t.slice(0,120));
@@ -4508,8 +4605,8 @@ WR.hotkeys=[
  {keys:'Enter',desc:'搜索框/问书输入框发送'}
 ];
 /* RELAY_BAT：新可见窗口启动 + 关窗口即停（无 PowerShell / 无 taskkill，避免被杀软拦截；配合同目录 relay.js） */
-const RELAY_BAT="@echo off\r\nchcp 65001 >nul\r\ntitle WeRead Relay (AI 8794)\r\ncd /d \"%~dp0\"\r\nwhere node >nul 2>&1\r\nif errorlevel 1 (\r\n  echo [ERR] Node.js not found. Please install from nodejs.org first.\r\n  pause\r\n  exit /b 1\r\n)\r\nif not exist \"relay.js\" (\r\n  echo [ERR] relay.js is not in this folder. Keep both files together.\r\n  pause\r\n  exit /b 1\r\n)\r\necho.\r\necho Starting relay in a NEW VISIBLE window.\r\necho To STOP the relay, just close that window. No stop script needed.\r\necho.\r\nstart \"WeRead Relay - close this window to stop\" cmd /k node relay.js\r\ntimeout /t 2 >nul\r\necho.\r\necho Now open: http://127.0.0.1:8794/health\r\necho It should return: weread-relay ok port 8794\r\necho.\r\npause\r\n";
-const RELAY_JS="/* \u5fae\u4fe1\u8bfb\u4e66\u4e2a\u4eba\u7248 \u00b7 \u672c\u673a\u8f6c\u53d1\u673a\uff08\u96f6\u4f9d\u8d56\u7ec4\u4ef6\uff09\n * \u7528\u9014\uff1a\u6d4f\u89c8\u5668\u76f4\u8fde\u90e8\u5206\u670d\u52a1\u5546\u65f6\u4f1a\u88ab CORS \u9884\u68c0\u62e6\u622a\uff0c\u672c\u8f6c\u53d1\u673a\u628a /api/... \u539f\u6837\u900f\u4f20\u5230 X-Relay-Target \u6307\u5b9a\u7ad9\u70b9\u3002\n * \u96f6\u4f9d\u8d56\uff0cNode.js \u76f4\u63a5\u8fd0\u884c\uff1anode relay.js   \uff08\u9ed8\u8ba4\u76d1\u542c 127.0.0.1:8794\uff09\n * \u5bc6\u94a5\u7531\u6d4f\u89c8\u5668\u653e\u5728 Authorization \u5934\u91cc\u900f\u4f20\uff0c\u672c\u7a0b\u5e8f\u4e0d\u8bb0\u5f55\u3001\u4e0d\u843d\u76d8\u3002\n */\n'use strict';\nconst http = require('http');\nconst https = require('https');\n\nconst PORT = Number(process.env.WR_RELAY_PORT || 8794);\nconst CORS = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',\n  'Access-Control-Allow-Headers': 'authorization, content-type, x-relay-target',\n  'Access-Control-Max-Age': '86400'\n};\n\nfunction send(res, code, headers, body) {\n  res.writeHead(code, Object.assign({}, headers || {}, CORS));\n  res.end(body || '');\n}\n\nfunction handle(req, res) {\n  if (req.method === 'OPTIONS') return send(res, 204, {}, '');\n  if (req.url === '/health' || req.url === '/') {\n    return send(res, 200, { 'Content-Type': 'text/plain; charset=utf-8' }, 'weread-relay ok port ' + PORT);\n  }\n  const rawTarget = String(req.headers['x-relay-target'] || '');\n  if (!rawTarget) return send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'missing X-Relay-Target header');\n  let target = rawTarget;\n  if (!/^https?:\\/\\//i.test(target)) target = 'https://' + target;\n  let u;\n  try {\n    u = new URL(target.replace(/\\/+$/, '') + (req.url || '/'));\n  } catch (e) {\n    return send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'bad target');\n  }\n  const mod = u.protocol === 'https:' ? https : http;\n  const headers = Object.assign({}, req.headers);\n  delete headers['x-relay-target'];\n  delete headers.host;\n  delete headers['content-length']; // \u8ba9 Node \u6309\u5b9e\u9645\u7ba1\u9053\u957f\u5ea6\u8bbe\u7f6e\uff0c\u907f\u514d\u6d41\u5f0f\u5206\u5757\u957f\u5ea6\u4e0d\u4e00\u81f4\n  const up = mod.request({\n    protocol: u.protocol,\n    hostname: u.hostname,\n    port: u.port || undefined,\n    path: u.pathname + u.search,\n    method: req.method,\n    headers: headers,\n    rejectUnauthorized: false\n  }, upRes => {\n    // \u4e0a\u6e38\u53ef\u80fd\u81ea\u5e26 Access-Control-Allow-Origin\uff0c\u5408\u5e76\u4f1a\u53d8\u6210\u91cd\u590d\u5934\u5bfc\u81f4\u6d4f\u89c8\u5668 CORS \u5931\u8d25\u3002\n    // \u7edf\u4e00\u7531\u672c\u8f6c\u53d1\u673a\u91cd\u5199 CORS \u5934\uff1a\u5148\u5254\u9664\u4e0a\u6e38\u6240\u6709 CORS \u76f8\u5173\u5934\uff0c\u518d\u5199\u5165\u672c\u673a\u7684\u5355\u4e00\u5141\u8bb8\u6e90\u3002\n    const outHeaders = {};\n    for (const k of Object.keys(upRes.headers || {})) {\n      if (/^access-control-/i.test(k) || /^vary$/i.test(k)) continue;\n      outHeaders[k] = upRes.headers[k];\n    }\n    try { res.writeHead(upRes.statusCode || 502, Object.assign(outHeaders, CORS)); } catch (e) {}\n    upRes.pipe(res);\n  });\n  up.on('error', e => {\n    try {\n      if (!res.headersSent) res.writeHead(502, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, CORS));\n      res.end('relay error: ' + e.message);\n    } catch (_) {}\n  });\n  req.pipe(up);\n}\n\nconst server = http.createServer(handle);\nserver.on('error', e => {\n  if (e.code === 'EADDRINUSE') {\n    console.error('[WARN] \u7aef\u53e3 ' + PORT + ' \u5df2\u88ab\u5360\u7528\uff08\u53ef\u80fd\u8f6c\u53d1\u673a\u5df2\u5728\u8fd0\u884c\uff09\uff0c\u65e0\u9700\u91cd\u590d\u542f\u52a8\u3002');\n    process.exit(0);\n  }\n  console.error('[ERR] \u8f6c\u53d1\u673a\u542f\u52a8\u5931\u8d25\uff1a' + e.message);\n  process.exit(1);\n});\nserver.listen(PORT, '127.0.0.1', () => {\n  console.log('[OK] \u5fae\u4fe1\u8bfb\u4e66\u4e2a\u4eba\u7248\u672c\u673a\u8f6c\u53d1\u673a\u5df2\u542f\u52a8\uff1ahttp://127.0.0.1:' + PORT + '/health');\n  console.log('[OK] \u4ec5\u76d1\u542c\u56de\u73af\u5730\u5740\uff0c\u6309 Ctrl+C \u505c\u6b62\u3002');\n});\n";
+const RELAY_BAT="@echo off\r\nchcp 65001 >nul\r\ntitle WeRead Local Service (8794)\r\ncd /d \"%~dp0\"\r\nwhere node >nul 2>&1\r\nif errorlevel 1 (\r\n  echo [ERR] Node.js not found. Please install from nodejs.org first.\r\n  pause\r\n  exit /b 1\r\n)\r\nif not exist \"relay.js\" (\r\n  echo [ERR] relay.js is not in this folder. Keep both files together.\r\n  pause\r\n  exit /b 1\r\n)\r\necho.\r\necho Starting the local service in a NEW VISIBLE window:\r\necho   - serves the app at http://127.0.0.1:8794/  (IndexedDB works here)\r\necho   - same-origin AI proxy (fixes CORS for built-in free model)\r\necho   - mirrors data to the data\\ folder\r\necho.\r\necho To STOP the service, just close that new window. No stop script needed.\r\necho.\r\nstart \"WeRead Local Service - close this window to stop\" cmd /k node relay.js --open\r\ntimeout /t 2 >nul\r\necho.\r\necho If the browser did not open automatically, visit:\r\necho   http://127.0.0.1:8794/\r\necho Health check:\r\necho   http://127.0.0.1:8794/health\r\necho.\r\npause\r\n";
+const RELAY_JS="/* 微信读书个人版 · 本机服务（零依赖组件）\n * 一个进程做四件事：\n *   1. 静态托管：用 http://127.0.0.1:8794 打开主程序，避开 file:// 下 IndexedDB 被禁的问题\n *   2. 同源 AI 代理：/?to=<完整地址> 转发到服务商，绕开浏览器 CORS（内置免费模型靠它）\n *   3. 数据镜像：/api/data/snapshot 等键落到 data/ 目录，原子写 + 保留上一份 .bak\n *   4. 健康检查：/health 与 /api/boot，供启动器和页面探测\n * 零依赖，Node.js 直接运行：node relay.js [--open]\n * 只监听 127.0.0.1；密钥由浏览器放在 Authorization 头里透传，本程序不记录、不落盘。\n * 代理默认只允许公网 https/http 目标，拒绝 localhost 与内网地址（防本机服务被当成内网跳板）。\n */\n'use strict';\nconst http = require('http');\nconst https = require('https');\nconst fs = require('fs');\nconst path = require('path');\nconst dns = require('dns');\nconst net = require('net');\nconst { exec } = require('child_process');\n\nconst VERSION = '2.0';\nconst PORT = Number(process.env.WR_RELAY_PORT || 8794);\nconst HOST = '127.0.0.1';\nconst ROOT = __dirname;\nconst DATA_DIR = path.resolve(process.env.WR_DATA_DIR || path.join(ROOT, 'data'));\nconst ALLOW_LOCAL_TARGET = process.env.WR_RELAY_ALLOW_LOCAL === '1';\nconst MAX_DATA_BODY = 32 * 1024 * 1024;\nconst DATA_KEYS = new Set(['snapshot', 'library', 'marks', 'chats', 'settings']);\nconst OPEN_BROWSER = process.argv.includes('--open') || process.env.WR_OPEN === '1';\n\nconst CORS = {\n  'Access-Control-Allow-Origin': '*',\n  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',\n  'Access-Control-Allow-Headers': 'authorization, content-type, x-relay-target',\n  'Access-Control-Max-Age': '86400'\n};\n\nfunction baseHeaders(extra) {\n  return Object.assign({ 'X-Content-Type-Options': 'nosniff' }, extra || {}, CORS);\n}\nfunction send(res, code, headers, body) {\n  const h = baseHeaders(headers);\n  if (body == null) body = '';\n  h['Content-Length'] = Buffer.byteLength(body);\n  res.writeHead(code, h);\n  res.end(body);\n}\nfunction sendJSON(res, code, obj) {\n  send(res, code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(obj));\n}\nfunction log(msg) { console.log('[' + new Date().toTimeString().slice(0, 8) + '] ' + msg); }\n\n/* ---------- 静态文件 ---------- */\nfunction findHtml() {\n  const preferred = ['微信读书个人版-发布版.html', '微信读书个人版.html', 'index.html'];\n  for (const name of preferred) {\n    const p = path.join(ROOT, name);\n    if (fs.existsSync(p)) return p;\n  }\n  try {\n    const list = fs.readdirSync(ROOT).filter(f => /\\.html?$/i.test(f));\n    if (list.length) return path.join(ROOT, list[0]);\n  } catch (e) {}\n  return null;\n}\nfunction serveHtml(res) {\n  const file = findHtml();\n  if (!file) return send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, '未找到主程序 HTML：请把 relay.js 和「微信读书个人版-发布版.html」放在同一目录。');\n  let buf;\n  try { buf = fs.readFileSync(file); }\n  catch (e) { return send(res, 500, { 'Content-Type': 'text/plain; charset=utf-8' }, '读取主程序失败：' + e.message); }\n  const h = baseHeaders({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });\n  h['Content-Length'] = buf.length;\n  res.writeHead(200, h);\n  res.end(buf);\n}\n\n/* ---------- 数据镜像 ---------- */\nfunction dataFile(key) { return path.join(DATA_DIR, key + '.json'); }\nfunction ensureDataDir() { fs.mkdirSync(DATA_DIR, { recursive: true }); }\nfunction listData() {\n  const out = {};\n  try {\n    for (const key of DATA_KEYS) {\n      const f = dataFile(key);\n      try { const st = fs.statSync(f); out[key] = { bytes: st.size, savedAt: st.mtimeMs }; } catch (e) {}\n    }\n  } catch (e) {}\n  return out;\n}\nfunction readBody(req, limit) {\n  return new Promise((resolve, reject) => {\n    const chunks = [];\n    let size = 0, done = false;\n    req.on('data', c => {\n      if (done) return;\n      size += c.length;\n      if (size > limit) { done = true; const err = new Error('body too large'); err.code = 'E_TOO_LARGE'; reject(err); return; }\n      chunks.push(c);\n    });\n    req.on('end', () => { if (!done) { done = true; resolve(Buffer.concat(chunks).toString('utf8')); } });\n    req.on('error', e => { if (!done) { done = true; reject(e); } });\n  });\n}\nfunction atomicWrite(file, text) {\n  ensureDataDir();\n  const tmp = file + '.tmp-' + process.pid + '-' + Date.now();\n  fs.writeFileSync(tmp, text, 'utf8');\n  try {\n    if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak');\n    fs.renameSync(tmp, file);\n  } catch (e) {\n    try { fs.unlinkSync(tmp); } catch (_) {}\n    throw e;\n  }\n}\n\n/* ---------- 代理 ---------- */\nconst hostCache = new Map();\nfunction ipIsPrivate(ip) {\n  if (net.isIPv4(ip)) {\n    const p = ip.split('.').map(Number);\n    if (p[0] === 10 || p[0] === 127 || p[0] === 0) return true;\n    if (p[0] === 169 && p[1] === 254) return true;\n    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;\n    if (p[0] === 192 && p[1] === 168) return true;\n    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;\n    return false;\n  }\n  const s = ip.toLowerCase();\n  if (s === '::1' || s === '::') return true;\n  if (/^f[cd][0-9a-f]{2}:/.test(s)) return true;   /* fc00::/7 */\n  if (/^fe[89ab][0-9a-f]:/.test(s)) return true;   /* fe80::/10 */\n  if (s.startsWith('::ffff:')) return ipIsPrivate(s.slice(7));\n  return false;\n}\nasync function assertSafeTarget(u) {\n  if (!/^https?:$/.test(u.protocol)) throw new Error('只支持 http/https');\n  if (u.username || u.password) throw new Error('目标地址不允许携带账号密码');\n  const host = u.hostname.replace(/^\\[|\\]$/g, '');\n  if (ALLOW_LOCAL_TARGET) return;\n  const cached = hostCache.get(host);\n  if (cached && cached.exp > Date.now()) {\n    if (!cached.ok) throw new Error(cached.msg);\n    return;\n  }\n  const fail = msg => { hostCache.set(host, { ok: false, msg, exp: Date.now() + 60000 }); throw new Error(msg); };\n  if (/^localhost$/i.test(host)) fail('拒绝代理到 localhost（本机服务不充当中转跳板）');\n  if (net.isIP(host)) { if (ipIsPrivate(host)) fail('拒绝代理到内网地址'); return; }\n  let addrs;\n  try { addrs = await dns.promises.lookup(host, { all: true }); }\n  catch (e) { fail('域名解析失败：' + host); }\n  if (!addrs || !addrs.length) fail('域名解析失败：' + host);\n  if (addrs.some(a => ipIsPrivate(a.address))) fail('拒绝代理到内网地址：' + host);\n  hostCache.set(host, { ok: true, exp: Date.now() + 60000 });\n}\nfunction proxyRequest(req, res, targetUrl) {\n  let u;\n  try { u = new URL(targetUrl); }\n  catch (e) { return send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'bad target'); }\n  assertSafeTarget(u).then(() => {\n    const mod = u.protocol === 'https:' ? https : http;\n    const headers = Object.assign({}, req.headers);\n    delete headers['x-relay-target'];\n    delete headers['host'];\n    delete headers['content-length'];\n    delete headers['origin'];\n    delete headers['referer'];\n    const up = mod.request({\n      protocol: u.protocol,\n      hostname: u.hostname,\n      port: u.port || undefined,\n      path: u.pathname + u.search,\n      method: req.method,\n      headers: headers,\n      timeout: 180000\n    }, upRes => {\n      const outHeaders = {};\n      for (const k of Object.keys(upRes.headers || {})) {\n        if (/^access-control-/i.test(k) || /^vary$/i.test(k)) continue;\n        if (/^(connection|keep-alive|transfer-encoding|upgrade|proxy-)/i.test(k)) continue;\n        outHeaders[k] = upRes.headers[k];\n      }\n      try { res.writeHead(upRes.statusCode || 502, baseHeaders(outHeaders)); } catch (e) {}\n      upRes.pipe(res);\n    });\n    up.on('timeout', () => { up.destroy(new Error('上游超时')); });\n    up.on('error', e => {\n      try {\n        if (!res.headersSent) send(res, 502, { 'Content-Type': 'text/plain; charset=utf-8' }, 'relay error: ' + e.message);\n        else res.end();\n      } catch (_) {}\n    });\n    req.pipe(up);\n  }).catch(e => {\n    send(res, 403, { 'Content-Type': 'text/plain; charset=utf-8' }, 'relay blocked: ' + e.message);\n  });\n}\n\n/* ---------- 路由 ---------- */\nasync function handle(req, res) {\n  if (req.method === 'OPTIONS') return send(res, 204, {}, '');\n  const url = new URL(req.url, 'http://' + HOST + ':' + PORT);\n  const pathname = url.pathname;\n\n  if (pathname === '/health') {\n    return sendJSON(res, 200, {\n      ok: true, service: 'weread-personal', version: VERSION, port: PORT,\n      html: findHtml() ? path.basename(findHtml()) : '', dataDir: DATA_DIR, data: listData()\n    });\n  }\n  if (pathname === '/api/boot') {\n    return sendJSON(res, 200, {\n      ok: true, version: VERSION, dataDir: DATA_DIR, keys: Array.from(DATA_KEYS),\n      snapshot: listData().snapshot || null\n    });\n  }\n  if (pathname === '/api/data' && req.method === 'GET') {\n    return sendJSON(res, 200, { ok: true, dataDir: DATA_DIR, keys: listData() });\n  }\n  const m = /^\\/api\\/data\\/([A-Za-z0-9_-]{1,32})$/.exec(pathname);\n  if (m) {\n    const key = m[1];\n    if (!DATA_KEYS.has(key)) return sendJSON(res, 400, { ok: false, error: 'key not allowed' });\n    const file = dataFile(key);\n    if (req.method === 'GET') {\n      try {\n        const text = fs.readFileSync(file, 'utf8');\n        return send(res, 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, text);\n      } catch (e) { return sendJSON(res, 404, { ok: false, error: 'not found' }); }\n    }\n    if (req.method === 'PUT' || req.method === 'POST') {\n      let body;\n      try { body = await readBody(req, MAX_DATA_BODY); }\n      catch (e) {\n        if (e.code === 'E_TOO_LARGE') { sendJSON(res, 413, { ok: false, error: 'body too large' }); return req.destroy(); }\n        return sendJSON(res, 400, { ok: false, error: e.message });\n      }\n      try { JSON.parse(body); } catch (e) { return sendJSON(res, 400, { ok: false, error: 'invalid JSON' }); }\n      try {\n        atomicWrite(file, body);\n        return sendJSON(res, 200, { ok: true, key, bytes: Buffer.byteLength(body), savedAt: Date.now() });\n      } catch (e) { return sendJSON(res, 500, { ok: false, error: e.message }); }\n    }\n    if (req.method === 'DELETE') {\n      try { fs.unlinkSync(file); } catch (e) {}\n      return sendJSON(res, 200, { ok: true });\n    }\n    return sendJSON(res, 405, { ok: false, error: 'method not allowed' });\n  }\n\n  /* AI 代理：新方式 /?to=<完整地址>，兼容旧方式 X-Relay-Target + 原路径 */\n  const to = url.searchParams.get('to');\n  const legacy = String(req.headers['x-relay-target'] || '');\n  if (to) return proxyRequest(req, res, to);\n  if (legacy) {\n    let origin = legacy;\n    if (!/^https?:\\/\\//i.test(origin)) origin = 'https://' + origin;\n    return proxyRequest(req, res, origin.replace(/\\/+$/, '') + req.url);\n  }\n\n  if (pathname === '/' || pathname === '/index.html') return serveHtml(res);\n  if (pathname === '/relay.js') {\n    try {\n      const src = fs.readFileSync(__filename);\n      const h = baseHeaders({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename=\"relay.js\"' });\n      h['Content-Length'] = src.length;\n      res.writeHead(200, h); res.end(src);\n    } catch (e) { send(res, 500, {}, 'read self failed'); }\n    return;\n  }\n  if (pathname === '/favicon.ico') return send(res, 204, {}, '');\n  send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, 'not found');\n}\n\n/* ---------- 启动 ---------- */\nfunction openBrowser(url) {\n  const cmd = process.platform === 'win32' ? 'start \"\" \"' + url + '\"'\n    : process.platform === 'darwin' ? 'open \"' + url + '\"'\n    : 'xdg-open \"' + url + '\"';\n  exec(cmd, () => {});\n}\nconst server = http.createServer((req, res) => {\n  handle(req, res).catch(e => {\n    try { if (!res.headersSent) sendJSON(res, 500, { ok: false, error: e.message }); } catch (_) {}\n  });\n});\nserver.on('error', e => {\n  if (e.code === 'EADDRINUSE') {\n    http.get('http://' + HOST + ':' + PORT + '/health', r => {\n      let b = ''; r.on('data', d => b += d); r.on('end', () => {\n        if (/weread-personal/.test(b)) {\n          console.log('[OK] 本机服务已在运行，无需重复启动：http://' + HOST + ':' + PORT + '/');\n          if (OPEN_BROWSER) openBrowser('http://' + HOST + ':' + PORT + '/');\n        } else {\n          console.error('[WARN] 端口 ' + PORT + ' 已被其它程序占用，请关闭它或设置 WR_RELAY_PORT。');\n        }\n        process.exit(0);\n      });\n    }).on('error', () => { console.error('[WARN] 端口 ' + PORT + ' 已被占用；可能本机服务正在启动中。'); process.exit(0); });\n    return;\n  }\n  console.error('[ERR] 本机服务启动失败：' + e.message);\n  process.exit(1);\n});\nensureDataDir();\nserver.listen(PORT, HOST, () => {\n  const html = findHtml();\n  console.log('[OK] 微信读书个人版本机服务已启动：http://' + HOST + ':' + PORT + '/');\n  console.log('[OK] 主程序：' + (html ? path.basename(html) : '未找到（把 HTML 放到同目录）'));\n  console.log('[OK] 数据目录：' + DATA_DIR);\n  console.log('[OK] 仅监听回环地址，关掉窗口即停止。');\n  if (OPEN_BROWSER) openBrowser('http://' + HOST + ':' + PORT + '/');\n});\n";
 async function aiFetch(url,opts,cfg){
  const timeout=Math.max(5000,cfg.timeoutMs||60000), retries=clamp(cfg.retries||0,0,2);
  if(Date.now()<_aiGate.until) throw new Error('服务连续失败，冷却中，请稍后再试');
@@ -4523,7 +4620,7 @@ async function aiFetch(url,opts,cfg){
   try{
    /* 审查3：relay 分支此前传原始 opts（signal 是用户 controller），超时控制器 tc 中止不了转发请求。
       统一改用 tc.signal——用户中止已由 onAbort 转发到 tc，故两条分支都受超时/中止双重保护。 */
-   const res=await ((cfg&&cfg.relayOn)?relayFetch(url,Object.assign({},opts,{signal:tc.signal})):fetch(url,Object.assign({},opts,{signal:tc.signal})));
+   const res=await aiTransport(url,Object.assign({},opts,{signal:tc.signal}),cfg);
    clearTimeout(timer); if(opts.signal) opts.signal.removeEventListener('abort',onAbort);
    if(!res.ok){
      const raw=await res.text();
@@ -4563,6 +4660,7 @@ const AI_PRICES=[
 ];
 function aiCostOf(model,u){
  if(!u||!u.prompt_tokens&&!u.completion_tokens) return 0;
+ if(model==='lite') return 0; /* 内置免费档零成本，不按通用价目表估算 */
  const p=AI_PRICES.find(x=>x.re.test(model||''))||{in:1,out:2};
  return ((u.prompt_tokens||0)*p.in+(u.completion_tokens||0)*p.out)/1e6;
 }
@@ -4641,8 +4739,8 @@ async function sendAsk(text){
      if(controller.signal.aborted) break;
      /* 每轮重建 system：累积关键词会带进新一轮检索片段与「共N轮检索」标注 */
      const roundSys=buildSystemPrompt();
-     const body={model:cfg.model,stream:!!cfg.stream,messages:[{role:'system',content:roundSys},..._hist]};
-     const res=await aiFetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey},body:JSON.stringify(body),signal:controller.signal},cfg);
+     const body={model:aiModelOf(cfg),stream:!!cfg.stream,messages:[{role:'system',content:roundSys},..._hist]};
+     const res=await aiFetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+aiKeyOf(cfg)},body:JSON.stringify(body),signal:controller.signal},cfg);
      let full='';
      if(cfg.stream&&res.body){
        const readerStream=res.body.getReader(), dec=new TextDecoder(); let buf='';
@@ -4951,6 +5049,11 @@ function openSettings(tab){
      <button class="btn btn-soft btn-sm" data-action="sync-now">立即同步</button>
      <button class="btn btn-soft btn-sm" data-action="reload-dir">从目录重新载入</button>
    </div>
+   <div class="dir-status" style="margin-top:-8px"><div class="ds-icon">${ic('refresh',20)}</div><div class="ds-text"><b>本机服务<span class="field-hint" id="svc-state" style="margin-left:8px;display:inline">${svc.ok?('已连接'+(svc.lastSync?' · 上次镜像 '+fmt(svc.lastSync):'')):'未连接'}</span></b><span id="svc-hint">${svc.ok?'数据目录镜像已开启；写入的是脱敏快照（不含密钥）':((svc.error?'探测失败：'+svc.error+'。':'')+'双击「启动本机转发机.bat」后用 http://127.0.0.1:8794 打开，可让 AI 走同源代理、数据落到 data/ 目录')}</span></div></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px">
+     <button class="btn btn-soft btn-sm" data-action="svc-sync">立即镜像到 data/</button>
+     <button class="btn btn-ghost btn-sm" data-action="svc-recheck">重新探测服务</button>
+   </div>
    <div class="switch-row"><div class="sr-text"><b>自动同步到目录</b><span>书架、进度、划线、对话变化后自动写回本地文件</span></div><div class="switch ${s.autoSync?'on':''}" data-action="toggle-autosync"></div></div>
    <div class="divider"></div>
    <div style="font-size:13px;font-weight:600;margin-bottom:8px">存储方式 <span style="font-weight:400;color:var(--WR_BC6);font-size:11px">不同环境存储上限不同，可自动切换</span></div>
@@ -4990,16 +5093,16 @@ function openSettings(tab){
    </div>`).join('')}</div>`:'<div class="field-hint">还没有添加。点「添加文件夹」选一个放 TXT/EPUB 的文件夹，程序会为它建一个同名分组，之后每次打开自动把新书导进来。</div>'}
    <div class="setting-note">自动导入只读取文件夹里的 <b>.txt / .epub</b>，按「修改时间+大小」识别新书，同名书不会重复导入；文件不会离开本机，也不改动原文件夹。首次添加和每次「扫描」才会读取，正常打开只在后台静默检查。</div>`;
  } else if(modalTab==='ai'){
-  body+=`<div class="ask-notice">多个内置预设：Cherry Studio、Dots3 Note、AMD Radeon、智谱 GLM，另有 OpenAI / DeepSeek / Moonshot / Ollama 等。也可填任意兼容 <code>/chat/completions</code> 的地址。</div>
+  body+=`<div class="ask-notice">默认是<b>内置免费档</b>（讯飞 lite），不用注册、不用填密钥；要更强模型可切到 Cherry Studio、Dots3 Note、AMD Radeon、智谱 GLM，或任意兼容 <code>/chat/completions</code> 的地址。</div>
    <div class="field"><label>服务商预设 <span class="hint">选一个填入连接信息</span></label><select id="ai-provider" data-model="ai.provider">${AI_PROVIDERS.map(p=>`<option value="${p.id}" ${ai.provider===p.id?'selected':''}>${p.name}</option>`).join('')}</select>
-   <div class="field-hint" style="margin-top:4px">Cherry Studio：在「设置 → API 网关」启动后，把显示的 URL 填到下方，再拉取模型。</div></div>
+   <div class="field-hint" style="margin-top:4px">选「内置免费」无需密钥；Cherry Studio 需在「设置 → API 网关」启动后把 URL 填到下方。</div></div>
    <div class="field"><label>Base URL <span class="hint">填到 <code>/v1</code> 即可</span></label><input type="url" data-model="ai.baseUrl" value="${attr(ai.baseUrl)}" placeholder="https://api.openai.com/v1"></div>
    <div class="switch-row"><div class="sr-text"><b>自动补全 /chat/completions</b><span>地址没带该路径时自动补上；已填全路径可关掉</span></div><div class="switch ${ai.autoCompletePath!==false?'on':''}" data-action="toggle-autocomplete"></div></div>
-   <div class="switch-row"><div class="sr-text"><b>经本机转发机</b><span>浏览器直连被拦截时开启，如智谱、AMD Radeon</span></div><div class="switch ${ai.relayOn?'on':''}" data-action="relay-toggle"></div></div>
+   <div class="switch-row"><div class="sr-text"><b>经本机服务 / 转发机</b><span>本机服务在运行时自动走同源代理；否则需手动开启（智谱、AMD、内置免费档）</span></div><div class="switch ${ai.relayOn?'on':''}" data-action="relay-toggle"></div></div>
    <div class="field"><label>转发机地址 <span class="hint">默认即可 · 上方 Base URL 填真实服务商地址</span></label><input type="url" data-model="ai.relayBase" value="${attr(ai.relayBase||'http://127.0.0.1:8794')}" placeholder="http://127.0.0.1:8794"></div>
-   <div class="field-hint" style="margin-top:4px">需 Node.js。把 bat 和 relay.js 放同一文件夹，双击 bat 启动；密钥由浏览器直发，不经过转发机。</div>
-   <div class="field"><label>模型名 <span class="hint">可手填，或点「拉取模型」从服务商读取</span></label><div style="display:flex;gap:8px;align-items:center"><input type="text" data-model="ai.model" value="${attr(ai.model)}" placeholder="gpt-4o-mini" style="flex:1"><button class="btn btn-soft btn-sm" data-action="ai-pull-models" title="从服务商 /models 拉取可用模型">${ic('refresh',14)}&nbsp;拉取模型</button></div><div id="ai-model-chips" class="model-chips"></div></div>
-   <div class="field"><label>API Key <span class="hint">仅存本机 · 默认密文，可切换明文与复制</span></label><div style="display:flex;gap:6px;align-items:center"><input id="ai-api-key" type="password" data-model="ai.apiKey" value="${attr(ai.apiKey)}" placeholder="sk-..." style="flex:1"><button class="btn btn-soft btn-sm" data-action="toggle-secret" data-target="ai-api-key" title="显示/隐藏密钥">显示</button><button class="btn btn-soft btn-sm" data-action="copy-field" data-target="ai-api-key" title="复制 API Key">复制</button></div></div>
+   <div class="field-hint" style="margin-top:4px">需 Node.js。把 bat 和 relay.js 放同一文件夹，双击 bat 启动；密钥由浏览器直发，不经过本机服务落盘。</div>
+   <div class="field"><label>模型名 <span class="hint">可手填，或点「拉取模型」从服务商读取</span></label><div style="display:flex;gap:8px;align-items:center"><input type="text" data-model="ai.model" value="${attr(aiModelOf(ai))}" placeholder="gpt-4o-mini" style="flex:1" ${ai.provider==='builtin'?'disabled':''}><button class="btn btn-soft btn-sm" data-action="ai-pull-models" title="${ai.provider==='builtin'?'内置免费档固定 lite，无需拉取':'从服务商 /models 拉取可用模型'}" ${ai.provider==='builtin'?'disabled':''}>${ic('refresh',14)}&nbsp;拉取模型</button></div><div id="ai-model-chips" class="model-chips"></div>${ai.provider==='builtin'?'<div class="field-hint">内置免费档只提供 lite 一档；要换更强模型，请选其它服务商并填自己的密钥。</div>':''}</div>
+   <div class="field"><label>API Key <span class="hint">仅存本机 · 默认密文，可切换明文与复制</span></label><div style="display:flex;gap:6px;align-items:center"><input id="ai-api-key" type="password" data-model="ai.apiKey" value="${ai.provider==='builtin'?'':attr(ai.apiKey)}" placeholder="${ai.provider==='builtin'?'内置免费档已配备，无需填写':'sk-...'}" style="flex:1" ${ai.provider==='builtin'?'disabled':''}><button class="btn btn-soft btn-sm" data-action="toggle-secret" data-target="ai-api-key" title="显示/隐藏密钥">显示</button><button class="btn btn-soft btn-sm" data-action="copy-field" data-target="ai-api-key" title="复制 API Key">复制</button></div></div>
    <div class="field"><label>系统提示词</label><textarea data-model="ai.systemPrompt" placeholder="你是一位耐心的读书助手…">${esc(ai.systemPrompt)}</textarea></div>
    <div class="switch-row"><div class="sr-text"><b>流式输出</b><span>按 SSE 逐字显示；关闭则等完整响应一次返回</span></div><div class="switch ${ai.stream?'on':''}" data-action="toggle-stream"></div></div>
    <div class="switch-row"><div class="sr-text"><b>附带当前阅读上下文</b><span>自动把书名、章节原文节选与划选文字放进 system 消息</span></div><div class="switch ${ai.useBookContext?'on':''}" data-action="toggle-ctx"></div></div>
@@ -5105,13 +5208,18 @@ function openImport(){
  const body=`<div class="import-grid">
    <div class="import-tile" data-action="import-pick" data-kind="txt">${ic('file',22)}<b>导入 TXT</b><span>自动按「第X章 / Chapter」切分目录</span></div>
    <div class="import-tile" data-action="import-pick" data-kind="epub">${ic('book',22)}<b>导入 EPUB</b><span>本地解压，读取 OPF  spine 与正文</span></div>
+   <div class="import-tile" data-action="import-pick" data-kind="md">${ic('file',22)}<b>Markdown</b><span>按 # 标题分章，去掉标记语法</span></div>
+   <div class="import-tile" data-action="import-pick" data-kind="html">${ic('file',22)}<b>HTML</b><span>读正文，按章节标题切分</span></div>
+   <div class="import-tile" data-action="import-pick" data-kind="docx">${ic('file',22)}<b>DOCX</b><span>Word 文档转纯文本，按标题分章</span></div>
+   <div class="import-tile" data-action="import-pick" data-kind="fb2">${ic('book',22)}<b>FB2</b><span>XML 电子书，按 section 分章</span></div>
+   <div class="import-tile" data-action="import-pick" data-kind="mobi">${ic('book',22)}<b>MOBI / AZW3</b><span>PalmDOC 压缩；DRM/HUFF 会提示转格式</span></div>
    <div class="import-tile" data-action="import-pick" data-kind="json">${ic('down',22)}<b>导入 JSON</b><span>完整数据备份 / 书籍数组均可</span></div>
    <div class="import-tile" data-action="import-pick" data-kind="csv">${ic('list',22)}<b>导入 CSV 书单</b><span>title,author,group,category,intro</span></div>
   </div>
   <div class="field" style="margin-top:16px"><label>导入到分组</label><select id="import-target-group" data-model="settings.defaultGroup"><option value="" ${!preset?'selected':''}>跟随文件（TXT/EPUB 进「未分组」，CSV 用表里的分组）</option><option value="未分组" ${preset==='未分组'?'selected':''}>未分组</option>${groupList().map(g=>`<option value="${attr(g)}" ${preset===g?'selected':''}>${esc(g)}</option>`).join('')}</select><div class="field-hint">${ui.group?`当前正在浏览「${esc(ui.group)}」，已默认选中它；改动会同时存为全局默认。`:'也可以先在「我的分组」里建好分组，再回来选它；拖放导入同样按这个设置走。'}</div></div>
   <div class="field" style="margin-top:12px"><label>书名/作者取用 <span class="hint">TXT 导入</span></label><select data-model="settings.importNameFromMeta"><option value="off" ${!state.settings.importNameFromMeta?'selected':''}>用文件名（作者佚名）· 默认</option><option value="on" ${state.settings.importNameFromMeta?'selected':''}>从文件内「书籍信息」解析书名/作者/简介</option></select><div class="field-hint">默认稳妥：书名就是文件名。若你的 TXT 开头有规范的「书籍信息」块且解析准确，可开启第二项（功能稳定前建议先用默认）。</div></div>
   <div style="border:1px dashed var(--WR_BC19);border-radius:12px;color:var(--WR_BC5);font-size:13px;margin-top:16px;padding:18px;text-align:center">也可以直接把文件拖到页面任意位置 · 支持多选、不限数量</div>
-  <div class="setting-note"><b>无限制：</b>不校验来源、不限制本数、不上传文件。TXT 按章节标题（含【第X章】等）切分，识别不到就按段落边界约 2000 字分节，不会把句子切断；会自动跳过抓取站点的页眉行与开头的「书籍信息」块。EPUB 用浏览器原生解压读取，不需要任何依赖。</div>`;
+  <div class="setting-note"><b>无限制：</b>不校验来源、不限制本数、不上传文件。TXT 按章节标题（含【第X章】等）切分，识别不到就按段落边界约 2000 字分节，不会把句子切断；会自动跳过抓取站点的页眉行与开头的「书籍信息」块。EPUB / DOCX 用浏览器原生解压读取，不需要任何依赖。Markdown 按 # 标题分章；HTML / FB2 读正文后按标题切分；MOBI / AZW3 支持 PalmDOC 压缩，带 DRM 或 HUFF/CDIC 压缩的会明确提示先转 EPUB。</div>`;
  $('#modal-root').innerHTML=modalHTML('添加书籍','从本机导入，文件不会离开你的电脑',body,'<button class="btn btn-soft" data-action="close-modal">关闭</button>');
 }
 function openFeedback(){
@@ -5381,6 +5489,146 @@ async function readEpub(file){
  if(!chapters.length) throw new Error('没有解析到正文（可能是加密或图片型 EPUB）');
  return {title,author,chapters};
 }
+/* ---------- 扩展格式（无依赖）：Markdown / HTML / FB2 / DOCX / MOBI(PalmDOC) ---------- */
+function stripMd(s){
+ return String(s||'').replace(/```[\s\S]*?```/g,m=>m.replace(/```[^\n]*\n?/g,'').replace(/```/g,''))
+  .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')
+  .replace(/^\s{0,3}([-*+]|\d+\.)\s+/gm,'').replace(/^\s{0,3}>\s?/gm,'')
+  .replace(/[*_~`#]+/g,'').replace(/\n{3,}/g,'\n\n').trim();
+}
+function splitMarkdown(text,filename){
+ const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
+ const out=[]; let cur={title:'',lines:[]};
+ const flush=()=>{ const body=stripMd(cur.lines.join('\n')); if(cur.title||body) out.push({title:cur.title||('第 '+(out.length+1)+' 节'),content:body}); };
+ for(const line of lines){
+  const m=/^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
+  if(m){ if(cur.title||cur.lines.join('').trim()) flush(); cur={title:m[2].trim(),lines:[]}; }
+  else cur.lines.push(line);
+ }
+ flush();
+ const useful=out.filter(c=>c.content.length>0);
+ return useful.length?useful:[{title:String(filename||'').replace(/\.(md|markdown)$/i,'')||'正文',content:stripMd(text)}];
+}
+async function readHtmlFile(file){
+ const raw=await file.text();
+ let doc; try{ doc=new DOMParser().parseFromString(raw,'text/html'); }catch(e){ throw new Error('HTML 解析失败'); }
+ doc.querySelectorAll('script,style,noscript,iframe').forEach(n=>n.remove());
+ const title=(doc.querySelector('title')&&doc.querySelector('title').textContent||'').trim()||file.name.replace(/\.html?$/i,'');
+ const author=(doc.querySelector('meta[name="author"]')&&doc.querySelector('meta[name="author"]').getAttribute('content')||'').trim()||'佚名';
+ const body=doc.body?htmlToText(doc.body.innerHTML):htmlToText(raw);
+ if(!body.trim()) throw new Error('HTML 里没有可读正文');
+ const chapters=await splitTxtAsync(body,title,body.length>400000);
+ return {title,author,chapters};
+}
+function readFb2(text,filename){
+ let doc; try{ doc=new DOMParser().parseFromString(String(text||''),'application/xml'); }catch(e){ throw new Error('FB2 解析失败'); }
+ if(doc.querySelector('parsererror')) throw new Error('FB2 不是有效的 XML');
+ const pick=(root,tag)=>{ const n=root&&root.getElementsByTagName(tag)[0]; return n?String(n.textContent||'').trim():''; };
+ const bookTitle=doc.getElementsByTagName('book-title')[0];
+ const title=(bookTitle&&bookTitle.textContent||'').trim()||filename.replace(/\.fb2$/i,'');
+ const authorNode=doc.getElementsByTagName('author')[0];
+ const author=authorNode?[pick(authorNode,'first-name'),pick(authorNode,'middle-name'),pick(authorNode,'last-name')].filter(Boolean).join(' ')||'佚名':'佚名';
+ const bodies=[...doc.getElementsByTagName('body')];
+ const chapters=[];
+ bodies.forEach(body=>{
+  [...body.children].filter(c=>c.localName==='section').forEach(sec=>{
+   const tNode=[...sec.children].find(c=>c.localName==='title');
+   const t=tNode?String(tNode.textContent||'').trim():'';
+   const clone=sec.cloneNode(true);
+   [...clone.getElementsByTagName('title')].forEach(n=>n.remove());
+   const ps=[...clone.getElementsByTagName('p')].map(p=>String(p.textContent||'').trim()).filter(Boolean);
+   const content=ps.length?ps.join('\n\n'):String(clone.textContent||'').trim();
+   if(content) chapters.push({title:t||('第 '+(chapters.length+1)+' 节'),content});
+  });
+ });
+ if(!chapters.length){
+  const body=doc.getElementsByTagName('body')[0];
+  const plain=body?String(body.textContent||'').trim():'';
+  if(!plain) throw new Error('FB2 里没有可读正文');
+  chapters.push({title,content:plain});
+ }
+ return {title,author,chapters};
+}
+async function readDocx(file){
+ const z=await unzip(await file.arrayBuffer());
+ const xml=z.text('word/document.xml');
+ if(!xml) throw new Error('DOCX 里没有 word/document.xml（可能是旧版 .doc，请另存为 .docx）');
+ const doc=new DOMParser().parseFromString(xml,'application/xml');
+ const core=z.text('docProps/core.xml');
+ const title=xmlTag(core,'dc:title')||file.name.replace(/\.docx$/i,'');
+ const author=xmlTag(core,'dc:creator')||'佚名';
+ const paras=[...doc.getElementsByTagName('w:p')];
+ const blocks=paras.map(p=>{
+  const st=p.getElementsByTagName('w:pStyle')[0];
+  const style=st?(st.getAttribute('w:val')||''):'';
+  const text=[...p.getElementsByTagName('w:t')].map(t=>String(t.textContent||'')).join('');
+  return {text,heading:/^(Heading[1-3]|标题\s*[1-3])$/i.test(style)};
+ });
+ const chapters=[]; let cur=null;
+ blocks.forEach(b=>{
+  if(b.heading&&b.text.trim()){ if(cur) chapters.push(cur); cur={title:b.text.trim(),lines:[]}; }
+  else { if(!cur) cur={title:'',lines:[]}; cur.lines.push(b.text); }
+ });
+ if(cur) chapters.push(cur);
+ let out=chapters.map((c,i)=>({title:c.title||('第 '+(i+1)+' 节'),content:c.lines.join('\n').replace(/\n{3,}/g,'\n\n').trim()})).filter(c=>c.content);
+ if(!out.length){
+  const plain=blocks.map(b=>b.text).join('\n').trim();
+  if(!plain) throw new Error('DOCX 里没有可读正文');
+  out=await splitTxtAsync(plain,title,plain.length>400000);
+ }
+ return {title,author,chapters:out};
+}
+function palmDocDecompress(u8){
+ const out=[]; let i=0;
+ while(i<u8.length){
+  const c=u8[i++];
+  if(c===0) out.push(0);
+  else if(c<0x09){ for(let j=0;j<c&&i<u8.length;j++) out.push(u8[i++]); }
+  else if(c<0x80) out.push(c);
+  else if(c>=0xC0){ out.push(0x20); out.push(c^0x80); }
+  else {
+   const c2=i<u8.length?u8[i++]:0;
+   const pair=(c<<8)|c2, dist=(pair>>3)&0x7FF, len=(pair&7)+3;
+   for(let k=0;k<len;k++) out.push(dist>0&&out.length>=dist?out[out.length-dist]:0);
+  }
+ }
+ return Uint8Array.from(out);
+}
+async function readMobi(file){
+ const buf=await file.arrayBuffer();
+ const dv=new DataView(buf), u8=new Uint8Array(buf);
+ if(u8.length<100) throw new Error('不是有效的 MOBI/AZW3 文件');
+ const num=dv.getUint16(76,false);
+ if(num<3) throw new Error('MOBI 记录数异常');
+ const offs=[]; for(let i=0;i<num;i++) offs.push(dv.getUint32(78+i*8,false));
+ const r0=offs[0];
+ const compression=dv.getUint16(r0,false), textLen=dv.getUint32(r0+4,false), recCount=dv.getUint16(r0+8,false);
+ const encryption=dv.getUint16(r0+12,false);
+ if(encryption) throw new Error('该文件带 DRM 加密，暂不支持；请先移除 DRM 或转成 EPUB/TXT');
+ if(compression!==1&&compression!==2) throw new Error('该 MOBI 使用 HUFF/CDIC 压缩（常见于 AZW3），暂不支持；请先转成 EPUB 或 TXT');
+ let encoding=65001, title='';
+ if(r0+20<=u8.length&&String.fromCharCode(u8[r0+16],u8[r0+17],u8[r0+18],u8[r0+19])==='MOBI'){
+  const enc=dv.getUint32(r0+16+12,false); if(enc===1252||enc===65001) encoding=enc;
+  const nameOff=dv.getUint32(r0+16+84,false), nameLen=dv.getUint32(r0+16+88,false);
+  if(nameLen&&nameOff+nameLen<=u8.length) title=new TextDecoder(encoding===1252?'windows-1252':'utf-8').decode(u8.subarray(nameOff,nameOff+nameLen)).replace(/\u0000/g,'').trim();
+ }
+ const parts=[]; let total=0;
+ const limit=Math.min(recCount,num-1);
+ for(let i=1;i<=limit;i++){
+  const s=offs[i], e=(i+1<offs.length?offs[i+1]:u8.length);
+  if(s>=e) continue;
+  const chunk=u8.subarray(s,e);
+  const out=compression===1?chunk:palmDocDecompress(chunk);
+  parts.push(out); total+=out.length;
+ }
+ const merged=new Uint8Array(total); let p=0; parts.forEach(a=>{ merged.set(a,p); p+=a.length; });
+ let text=new TextDecoder(encoding===1252?'windows-1252':'utf-8').decode(merged.subarray(0,Math.min(textLen||merged.length,merged.length)));
+ text=htmlToText(text).replace(/\u0000/g,'').trim();
+ if(!text) throw new Error('MOBI 里没有可读正文（可能是图片型或受保护文件）');
+ const base=title||file.name.replace(/\.(mobi|azw3?|prc)$/i,'');
+ const chapters=await splitTxtAsync(text,base,text.length>400000);
+ return {title:base,author:'佚名',chapters};
+}
 function parseCSV(text){
  const rows=[]; let row=[],cell='',q=false; const s=text.replace(/^\uFEFF/,'');
  for(let i=0;i<s.length;i++){ const c=s[i];
@@ -5505,6 +5753,26 @@ async function handleFiles(files){
    } else if(name.endsWith('.epub')){
      const e=await readEpub(f);
      addBook({title:e.title,author:e.author,group:dg||'未分组',category:'EPUB',cover:randomCover(),intro:`由本地 EPUB「${f.name}」导入，共 ${e.chapters.length} 章（已转为纯文本）。`,chapters:e.chapters}); added++;
+   } else if(name.endsWith('.md')||name.endsWith('.markdown')){
+     const text=await f.text(); if(!text.trim()) throw new Error('文件是空的');
+     const chs=splitMarkdown(text,f.name);
+     const base=f.name.replace(/\.(md|markdown)$/i,'');
+     const title=(chs[0]&&chs[0].title&&chs[0].title.length<=60)?chs[0].title:base;
+     addBook({title,author:'佚名',group:dg||'未分组',category:'Markdown',cover:randomCover(),intro:`由本地 Markdown「${f.name}」导入，共 ${chs.length} 节。`,chapters:chs}); added++;
+   } else if(name.endsWith('.html')||name.endsWith('.htm')||name.endsWith('.xhtml')){
+     const e=await readHtmlFile(f);
+     addBook({title:e.title,author:e.author,group:dg||'未分组',category:'HTML',cover:randomCover(),intro:`由本地 HTML「${f.name}」导入，共 ${e.chapters.length} 节（已转为纯文本）。`,chapters:e.chapters}); added++;
+   } else if(name.endsWith('.fb2')){
+     const e=readFb2(await f.text(),f.name);
+     addBook({title:e.title,author:e.author,group:dg||'未分组',category:'FB2',cover:randomCover(),intro:`由本地 FB2「${f.name}」导入，共 ${e.chapters.length} 节。`,chapters:e.chapters}); added++;
+   } else if(name.endsWith('.doc')){
+     throw new Error('旧版 .doc 无法直接解析，请用 Word/WPS 另存为 .docx 后导入');
+   } else if(name.endsWith('.docx')){
+     const e=await readDocx(f);
+     addBook({title:e.title,author:e.author,group:dg||'未分组',category:'DOCX',cover:randomCover(),intro:`由本地 DOCX「${f.name}」导入，共 ${e.chapters.length} 节（已转为纯文本）。`,chapters:e.chapters}); added++;
+   } else if(/\.(mobi|azw3?|prc)$/.test(name)){
+     const e=await readMobi(f);
+     addBook({title:e.title,author:e.author,group:dg||'未分组',category:'MOBI',cover:randomCover(),intro:`由本地 MOBI/AZW3「${f.name}」导入，共 ${e.chapters.length} 节（已转为纯文本）。`,chapters:e.chapters}); added++;
    } else if(name.endsWith('.json')){
      const j=JSON.parse(await f.text());
      const isBackup=!Array.isArray(j)&&Array.isArray(j.books);
@@ -5643,17 +5911,20 @@ const H={
  'watch-remove':(el)=>{ removeWatchDir(el.dataset.id); },
  'resume-dir':()=>{ closeModal(); resumeDir(); },
  'sync-now':()=>{ closeModal(); syncToDir(true); },
+ 'svc-sync':async()=>{ closeModal(); const ok=await scheduleMirror(true); toast(ok?'已镜像到 data/ 目录':(svc.ok?'没有可镜像的数据':'本机服务未连接')); },
+ 'svc-recheck':async()=>{ closeModal(); svc.checked=false; svc.checkedAt=0; await detectService(); if(svc.ok) scheduleMirror(true); toast(svc.ok?'本机服务已连接':'未探测到本机服务（双击「启动本机转发机.bat」）'); openSettings('data'); },
  'reload-dir':()=>{ closeModal(); loadFromDir(true).then(ok=>{ if(!ok) toast('目录中没有可载入的 library.json'); }); },
  'open-import':()=>{ closeMenu(); openImport(); },
  'mobile-search':()=>{ go('search'); setTimeout(()=>{ try{ $('#global-search').focus(); }catch(e){} },50); },
  'load-demo':()=>{ const d=makeDemoBook(); state.books.unshift(d); save(); render(); toast('已添加示例书，点开即可试读'); },
- 'import-pick':(el)=>{ const i=$('#file-input'); i.value=''; i.dataset.kind=el.dataset.kind; i.accept={txt:'.txt,text/plain',epub:'.epub',json:'.json,application/json',csv:'.csv,text/csv'}[el.dataset.kind]||''; i.click(); },
+ 'import-pick':(el)=>{ const i=$('#file-input'); i.value=''; i.dataset.kind=el.dataset.kind; i.accept={txt:'.txt,text/plain',epub:'.epub',md:'.md,.markdown,text/markdown',html:'.html,.htm,.xhtml,text/html',docx:'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',fb2:'.fb2,application/xml',mobi:'.mobi,.azw,.azw3,.prc,application/octet-stream',json:'.json,application/json',csv:'.csv,text/csv'}[el.dataset.kind]||''; i.click(); },
  'export-json':()=>{ download('微信读书个人版-书架-'+fmt(Date.now())+'.json',JSON.stringify(stateForExport(),null,2),'application/json;charset=utf-8'); toast('已导出完整数据（密钥已脱敏，恢复后需重新填写）'); },
  'export-csv':()=>{ download('书单-'+fmt(Date.now())+'.csv','\uFEFF'+bookToCSV(),'text/csv;charset=utf-8'); toast('已导出 CSV 书单'); },
  'export-book-txt':(el)=>{ const b=bookById(el.dataset.id); if(b){ download(safeName(b.title)+'.txt',bookToTxt(b)); toast('已导出 '+b.title); } closeMenu(); },
  'clear-all':async()=>{ const ok=await confirmModal('清空本机数据','将删除书架、进度、划线、对话与设置，以及本机缓存的正文与统计数据。清空后右下角可撤销，也建议先导出 JSON 备份。','确认清空','取消'); if(ok){ pushUndo('清空本机数据');
    /* 先存一份书名单供撤销恢复正文引用；清 localStorage + 统计 + 三个 IDB 库 */
    localStorage.removeItem(KEY); localStorage.removeItem(STATS_KEY);
+   await clearServiceSnapshot();
    await Promise.all([wipeIdb(BIG_DB),wipeIdb(FAST_DB),wipeIdb('weread-personal-fs')]);
    state=normalize({books:[],groups:[],groupColors:{},settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),marks:[],chats:[]});
    save(); closeModal(); go('shelf'); toast('已重置 · 可撤销'); } },
@@ -5693,7 +5964,7 @@ const H={
    try{ const bU=new URL(cfg.baseUrl,location.href), rU=new URL(relayBase(),location.href); if(cfg.relayOn&&bU.origin===rU.origin){ toast('Base URL 指向了转发机自己——请填真实服务商地址（转发由开关自动完成）'); return; } }catch(_){}
    toast('正在测试连接…');
    try{
-    const res=await (cfg.relayOn?relayFetch:fetch)(aiEndpoint(cfg),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey},body:JSON.stringify({model:cfg.model,messages:[{role:'user',content:'回复「OK」两个字即可'}],max_tokens:16,stream:false})});
+    const res=await aiTransport(aiEndpoint(cfg),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+aiKeyOf(cfg)},body:JSON.stringify({model:aiModelOf(cfg),messages:[{role:'user',content:'回复「OK」两个字即可'}],max_tokens:16,stream:false})});
     if(!res.ok) throw new Error('HTTP '+res.status+' '+(await res.text()).slice(0,120));
     toast('连接成功，可以开始问书了');
    }catch(e){ toast('连接失败：'+e.message); }
@@ -5878,7 +6149,7 @@ document.addEventListener('change',e=>{
  else if(m==='ai.retries'){ state.settings.ai.retries=clamp(parseInt(v,10)||0,0,2); save(); toast('重试次数已更新'); return; }
  else if(m==='ai.relayBase'){ state.settings.ai.relayBase=String(v||'').trim().replace(/\/+$/,'')||'http://127.0.0.1:8794'; }
  else if(m==='ai.autoCompletePath'){ state.settings.ai.autoCompletePath=(v==='on'||v==='true'||v===true); }
- else if(m==='ai.provider'){ const p=AI_PROVIDERS.find(x=>x.id===v)||AI_PROVIDERS[AI_PROVIDERS.length-1]; const a=state.settings.ai; a.provider=p.id; if(p.baseUrl) a.baseUrl=p.baseUrl; if(p.model) a.model=p.model; if(p.id==='cherry'){ a.apiKey=cherryKey(); a.relayOn=false; a.autoCompletePath=true; a.model=''; }
+ else if(m==='ai.provider'){ const p=AI_PROVIDERS.find(x=>x.id===v)||AI_PROVIDERS[AI_PROVIDERS.length-1]; const a=state.settings.ai; a.provider=p.id; if(p.baseUrl) a.baseUrl=p.baseUrl; if(p.model) a.model=p.model; if(p.id==='cherry'){ a.apiKey=cherryKey(); a.relayOn=false; a.autoCompletePath=true; a.model=''; } else if(p.id==='builtin'){ a.apiKey=builtinAiKey(); a.relayOn=true; a.model=BUILTIN_AI_MODEL; }
  else if(p.id==='zhipu'){ a.apiKey=zhipuKey(); a.relayOn=true; } else if(p.id==='dots3'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=false; } else if(p.id==='amd'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=true; } save(); openSettings('ai'); toast(p.id==='cherry'?'已填 Cherry Studio 网关 · 正在拉取模型':p.id==='dots3'?'已选 Dots3 Note · 请填入密钥':p.id==='amd'?'已选 AMD Radeon · 请填入 rc- 开头的密钥':'已填入 '+p.name+' 预设'+(p.baseUrl?'':'请补全地址与模型'));
  if(p.id==='cherry') setTimeout(()=>pullModels(),80); return; }
  else if(m.startsWith('ai.')) state.settings.ai[m.slice(3)]=v;
@@ -6182,6 +6453,8 @@ if(!location.hash||location.hash==='#/shelf'){
 }
 render();
 initFS();
+/* 本机服务探测（可选）：有服务则启用同源代理与 data/ 镜像；无服务静默跳过 */
+setTimeout(()=>{ try{ detectService(); }catch(e){} },200);
 /* P2-2 打印隔离：打印/存 PDF 前按当前是否打开阅读器给 body 打标记，CSS 据此只输出对应视图。
    用 beforeprint 而非按钮点击，覆盖 Ctrl+P、菜单打印、page.pdf() 等所有入口。 */
 (function(){

@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
-title Stop WeRead Relay
+title Stop WeRead Local Service
 echo.
-echo To stop the relay, simply CLOSE the window titled "WeRead Relay".
+echo To stop the service, simply CLOSE the window titled "WeRead Local Service".
 echo That is the normal way and needs no forced kill.
 echo.
 echo Only if that window is gone but port 8794 is still busy,
