@@ -1302,7 +1302,7 @@ const KEY='weread-personal-v1';
 const TEMP_AI_KEY='';
 const TEMP_AI_BASE='https://open.bigmodel.cn/api/paas/v4';
 const TEMP_AI_MODEL='glm-4-flash';
-/* 内置免费档（讯飞 Spark lite）：密钥与北风阅读器同源，XOR 混淆存储；只用于免费模型，导出备份时清空 */
+/* 官方内置免费模型：密钥由程序配备，XOR 混淆存储；只用于免费模型，导出备份时清空 */
 const BUILTIN_AI_KEY=(function (e, k) { var s = '', i; for (i = 0; i < e.length; i++) s += String.fromCharCode(e[i] ^ k ^ ((i * 13) & 255)); return s; })([50,4,17,55,6,87,91,84,87,93,186,129,175,177,173,195,220,204,225,215,100,5,22,23,14,119,127,115,68,96,187,185,130,135,144,242,230,222,242,219,2], 0x5A);
 function builtinAiKey(){ return _keysCleared?'':BUILTIN_AI_KEY; }
 const BUILTIN_AI_BASE='https://spark-api-open.xf-yun.com/v1';
@@ -4466,7 +4466,7 @@ function newChat(){
 }
 /* AI Provider 预设：一键填入 Base URL / 模型，密钥仍由用户自填、仅存本机 */
 const AI_PROVIDERS=[
- {id:'builtin',name:'内置免费 · 讯飞 lite（无需密钥）',baseUrl:BUILTIN_AI_BASE,model:BUILTIN_AI_MODEL,apiKey:builtinAiKey(),relay:true,builtinModel:BUILTIN_AI_MODEL},
+ {id:'builtin',name:'官方内置 · 免费（无需密钥）',baseUrl:BUILTIN_AI_BASE,model:BUILTIN_AI_MODEL,apiKey:builtinAiKey(),relay:true,builtinModel:BUILTIN_AI_MODEL},
  {id:'cherry',name:'Cherry Studio（本机 API 网关）',baseUrl:CHERRY_AI_BASE,model:'',apiKey: cherryKey(),relay:false},
  {id:'dots3',name:'Dots3 Note（点点）',baseUrl:'https://note3-prev-api.askdiandian.com/v1/chat/completions',model:'dots3-note-prev',relay:false},
  {id:'amd',name:'AMD Radeon（Token Factory）',baseUrl:'https://developer.amd.com.cn/radeon/api/v1',model:'DeepSeek-V4-Flash',relay:true},
@@ -4486,8 +4486,8 @@ function aiErrMsg(e){
  if(!e) return '未知错误';
  if(e.name==='AbortError') return '请求超时或已中止';
  if(state.settings.ai.provider==='builtin'){
-  if(e.status===429) return '内置免费档触发限流（免费额度受服务商流控），稍后再试；急用可在设置里换成自己密钥的服务商';
-  if(e.status===401||e.status===403) return '内置免费档凭据暂不可用，请改用自己密钥的服务商';
+  if(e.status===429) return '官方内置免费模型触发限流（免费额度受服务商流控），稍后再试；急用可在设置里换成自己密钥的服务商';
+  if(e.status===401||e.status===403) return '官方内置免费模型暂不可用，请改用自己密钥的服务商';
  }
  if(e.status===401||e.status===403) return state.settings.ai.provider==='cherry'?'Cherry 网关密钥无效或已重新生成：到 Cherry Studio「设置 → API 网关」复制当前密钥，替换程序里的 API Key':'密钥无效或无权限（请检查 API Key 是否正确、是否有该模型的访问权限）';
  if(e.status===404) return state.settings.ai.provider==='cherry'?'Cherry 网关里没找到该模型：点「拉取模型」选你在 Cherry Studio 中已启用并能对话的模型，或核对网关地址':'端点或模型名不存在（请检查 Base URL 与模型名拼写）';
@@ -4503,7 +4503,7 @@ function aiErrMsg(e){
 function relayBase(){ return String(state.settings.ai.relayBase||'http://127.0.0.1:8794').replace(/\/+$/,''); }
 /* 自动补全（默认开）：地址没带 /chat/completions 就补上；开关关=原样使用用户填的全地址 */
 function aiEndpoint(cfg){ const b=String((cfg&&cfg.baseUrl)||'').replace(/\/+$/,''); if(cfg&&cfg.autoCompletePath===false) return b; return /\/chat\/completions$/i.test(b)?b:(b+'/chat/completions'); }
-/* 免费档硬锁：内置服务商只授权 lite 一档，避免用户改了模型名以为还免费 */
+/* 免费档硬锁：官方内置只授权固定模型一档，避免用户改了模型名以为还免费 */
 function aiModelOf(cfg){ const p=AI_PROVIDERS.find(x=>x.id===(cfg&&cfg.provider)); return (p&&p.builtinModel)||(cfg&&cfg.model)||''; }
 function aiKeyOf(cfg){ if(cfg&&cfg.provider==='builtin') return builtinAiKey()||''; return (cfg&&cfg.apiKey)||''; }
 function relayFetch(url,opts){
@@ -4660,7 +4660,7 @@ const AI_PRICES=[
 ];
 function aiCostOf(model,u){
  if(!u||!u.prompt_tokens&&!u.completion_tokens) return 0;
- if(model==='lite') return 0; /* 内置免费档零成本，不按通用价目表估算 */
+ if(model==='lite') return 0; /* 官方内置免费档零成本，不按通用价目表估算 */
  const p=AI_PRICES.find(x=>x.re.test(model||''))||{in:1,out:2};
  return ((u.prompt_tokens||0)*p.in+(u.completion_tokens||0)*p.out)/1e6;
 }
@@ -5093,16 +5093,16 @@ function openSettings(tab){
    </div>`).join('')}</div>`:'<div class="field-hint">还没有添加。点「添加文件夹」选一个放 TXT/EPUB 的文件夹，程序会为它建一个同名分组，之后每次打开自动把新书导进来。</div>'}
    <div class="setting-note">自动导入只读取文件夹里的 <b>.txt / .epub</b>，按「修改时间+大小」识别新书，同名书不会重复导入；文件不会离开本机，也不改动原文件夹。首次添加和每次「扫描」才会读取，正常打开只在后台静默检查。</div>`;
  } else if(modalTab==='ai'){
-  body+=`<div class="ask-notice">默认是<b>内置免费档</b>（讯飞 lite），不用注册、不用填密钥；要更强模型可切到 Cherry Studio、Dots3 Note、AMD Radeon、智谱 GLM，或任意兼容 <code>/chat/completions</code> 的地址。</div>
+  body+=`<div class="ask-notice">默认是<b>官方内置免费模型</b>，不用注册、不用填密钥，也不支持更换模型或填写密钥；要更强模型可切到 Cherry Studio、Dots3 Note、AMD Radeon、智谱 GLM，或任意兼容 <code>/chat/completions</code> 的地址。</div>
    <div class="field"><label>服务商预设 <span class="hint">选一个填入连接信息</span></label><select id="ai-provider" data-model="ai.provider">${AI_PROVIDERS.map(p=>`<option value="${p.id}" ${ai.provider===p.id?'selected':''}>${p.name}</option>`).join('')}</select>
-   <div class="field-hint" style="margin-top:4px">选「内置免费」无需密钥；Cherry Studio 需在「设置 → API 网关」启动后把 URL 填到下方。</div></div>
+   <div class="field-hint" style="margin-top:4px">选「官方内置 · 免费」无需密钥；Cherry Studio 需在「设置 → API 网关」启动后把 URL 填到下方。</div></div>
    <div class="field"><label>Base URL <span class="hint">填到 <code>/v1</code> 即可</span></label><input type="url" data-model="ai.baseUrl" value="${attr(ai.baseUrl)}" placeholder="https://api.openai.com/v1"></div>
    <div class="switch-row"><div class="sr-text"><b>自动补全 /chat/completions</b><span>地址没带该路径时自动补上；已填全路径可关掉</span></div><div class="switch ${ai.autoCompletePath!==false?'on':''}" data-action="toggle-autocomplete"></div></div>
    <div class="switch-row"><div class="sr-text"><b>经本机服务 / 转发机</b><span>本机服务在运行时自动走同源代理；否则需手动开启（智谱、AMD、内置免费档）</span></div><div class="switch ${ai.relayOn?'on':''}" data-action="relay-toggle"></div></div>
    <div class="field"><label>转发机地址 <span class="hint">默认即可 · 上方 Base URL 填真实服务商地址</span></label><input type="url" data-model="ai.relayBase" value="${attr(ai.relayBase||'http://127.0.0.1:8794')}" placeholder="http://127.0.0.1:8794"></div>
    <div class="field-hint" style="margin-top:4px">需 Node.js。把 bat 和 relay.js 放同一文件夹，双击 bat 启动；密钥由浏览器直发，不经过本机服务落盘。</div>
-   <div class="field"><label>模型名 <span class="hint">可手填，或点「拉取模型」从服务商读取</span></label><div style="display:flex;gap:8px;align-items:center"><input type="text" data-model="ai.model" value="${attr(aiModelOf(ai))}" placeholder="gpt-4o-mini" style="flex:1" ${ai.provider==='builtin'?'disabled':''}><button class="btn btn-soft btn-sm" data-action="ai-pull-models" title="${ai.provider==='builtin'?'内置免费档固定 lite，无需拉取':'从服务商 /models 拉取可用模型'}" ${ai.provider==='builtin'?'disabled':''}>${ic('refresh',14)}&nbsp;拉取模型</button></div><div id="ai-model-chips" class="model-chips"></div>${ai.provider==='builtin'?'<div class="field-hint">内置免费档只提供 lite 一档；要换更强模型，请选其它服务商并填自己的密钥。</div>':''}</div>
-   <div class="field"><label>API Key <span class="hint">仅存本机 · 默认密文，可切换明文与复制</span></label><div style="display:flex;gap:6px;align-items:center"><input id="ai-api-key" type="password" data-model="ai.apiKey" value="${ai.provider==='builtin'?'':attr(ai.apiKey)}" placeholder="${ai.provider==='builtin'?'内置免费档已配备，无需填写':'sk-...'}" style="flex:1" ${ai.provider==='builtin'?'disabled':''}><button class="btn btn-soft btn-sm" data-action="toggle-secret" data-target="ai-api-key" title="显示/隐藏密钥">显示</button><button class="btn btn-soft btn-sm" data-action="copy-field" data-target="ai-api-key" title="复制 API Key">复制</button></div></div>
+   ${ai.provider==='builtin'?`<div class="field"><label>模型与密钥</label><div class="field-hint">官方内置免费模型，无需填写，也不支持更换模型或填写密钥。要换模型，请选其它服务商。</div></div>`:`<div class="field"><label>模型名 <span class="hint">可手填，或点「拉取模型」从服务商读取</span></label><div style="display:flex;gap:8px;align-items:center"><input type="text" data-model="ai.model" value="${attr(aiModelOf(ai))}" placeholder="gpt-4o-mini" style="flex:1"><button class="btn btn-soft btn-sm" data-action="ai-pull-models" title="从服务商 /models 拉取可用模型">${ic('refresh',14)}&nbsp;拉取模型</button></div><div id="ai-model-chips" class="model-chips"></div></div>
+   <div class="field"><label>API Key <span class="hint">仅存本机 · 默认密文，可切换明文与复制</span></label><div style="display:flex;gap:6px;align-items:center"><input id="ai-api-key" type="password" data-model="ai.apiKey" value="${attr(ai.apiKey)}" placeholder="sk-..." style="flex:1"><button class="btn btn-soft btn-sm" data-action="toggle-secret" data-target="ai-api-key" title="显示/隐藏密钥">显示</button><button class="btn btn-soft btn-sm" data-action="copy-field" data-target="ai-api-key" title="复制 API Key">复制</button></div></div>`}
    <div class="field"><label>系统提示词</label><textarea data-model="ai.systemPrompt" placeholder="你是一位耐心的读书助手…">${esc(ai.systemPrompt)}</textarea></div>
    <div class="switch-row"><div class="sr-text"><b>流式输出</b><span>按 SSE 逐字显示；关闭则等完整响应一次返回</span></div><div class="switch ${ai.stream?'on':''}" data-action="toggle-stream"></div></div>
    <div class="switch-row"><div class="sr-text"><b>附带当前阅读上下文</b><span>自动把书名、章节原文节选与划选文字放进 system 消息</span></div><div class="switch ${ai.useBookContext?'on':''}" data-action="toggle-ctx"></div></div>
@@ -6149,8 +6149,8 @@ document.addEventListener('change',e=>{
  else if(m==='ai.retries'){ state.settings.ai.retries=clamp(parseInt(v,10)||0,0,2); save(); toast('重试次数已更新'); return; }
  else if(m==='ai.relayBase'){ state.settings.ai.relayBase=String(v||'').trim().replace(/\/+$/,'')||'http://127.0.0.1:8794'; }
  else if(m==='ai.autoCompletePath'){ state.settings.ai.autoCompletePath=(v==='on'||v==='true'||v===true); }
- else if(m==='ai.provider'){ const p=AI_PROVIDERS.find(x=>x.id===v)||AI_PROVIDERS[AI_PROVIDERS.length-1]; const a=state.settings.ai; a.provider=p.id; if(p.baseUrl) a.baseUrl=p.baseUrl; if(p.model) a.model=p.model; if(p.id==='cherry'){ a.apiKey=cherryKey(); a.relayOn=false; a.autoCompletePath=true; a.model=''; } else if(p.id==='builtin'){ a.apiKey=builtinAiKey(); a.relayOn=true; a.model=BUILTIN_AI_MODEL; }
- else if(p.id==='zhipu'){ a.apiKey=zhipuKey(); a.relayOn=true; } else if(p.id==='dots3'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=false; } else if(p.id==='amd'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=true; } save(); openSettings('ai'); toast(p.id==='cherry'?'已填 Cherry Studio 网关 · 正在拉取模型':p.id==='dots3'?'已选 Dots3 Note · 请填入密钥':p.id==='amd'?'已选 AMD Radeon · 请填入 rc- 开头的密钥':'已填入 '+p.name+' 预设'+(p.baseUrl?'':'请补全地址与模型'));
+ else if(m==='ai.provider'){ const p=AI_PROVIDERS.find(x=>x.id===v)||AI_PROVIDERS[AI_PROVIDERS.length-1]; const a=state.settings.ai; const prev=a.provider; a.provider=p.id; if(p.baseUrl) a.baseUrl=p.baseUrl; if(p.model) a.model=p.model; if(p.id==='cherry'){ a.apiKey=cherryKey(); a.relayOn=false; a.autoCompletePath=true; a.model=''; } else if(p.id==='builtin'){ a.apiKey=builtinAiKey(); a.relayOn=true; a.model=BUILTIN_AI_MODEL; }
+ else if(p.id==='zhipu'){ a.apiKey=zhipuKey(); a.relayOn=true; } else if(p.id==='dots3'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=false; } else if(p.id==='amd'){ if(a.apiKey===TEMP_AI_KEY||a.apiKey===CHERRY_AI_KEY) a.apiKey=''; a.relayOn=true; } if(prev==='builtin'&&p.id!=='builtin'&&a.apiKey===builtinAiKey()) a.apiKey=''; save(); openSettings('ai'); toast(p.id==='cherry'?'已填 Cherry Studio 网关 · 正在拉取模型':p.id==='dots3'?'已选 Dots3 Note · 请填入密钥':p.id==='amd'?'已选 AMD Radeon · 请填入 rc- 开头的密钥':'已填入 '+p.name+' 预设'+(p.baseUrl?'':'请补全地址与模型'));
  if(p.id==='cherry') setTimeout(()=>pullModels(),80); return; }
  else if(m.startsWith('ai.')) state.settings.ai[m.slice(3)]=v;
  else if(m.startsWith('reader.')) state.settings.reader[m.slice(7)]=v;
