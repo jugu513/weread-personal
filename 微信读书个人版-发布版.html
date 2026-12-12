@@ -951,7 +951,7 @@ details[open]>summary{color:var(--WR_BC0);font-weight:600}
       <div class="topbar-spacer"></div>
       <div class="topbar-actions">
         <button class="mobile-search-btn" data-action="mobile-search" title="搜索"><svg class="icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg></button>
-        <button class="btn btn-soft btn-sm" data-action="open-import" title="导入本地文件（TXT / EPUB / JSON / CSV）"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 16V4M8 8l4-4 4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>&nbsp;导入</button>
+        <button class="btn btn-soft btn-sm" data-action="open-import" title="导入本地文件（TXT / EPUB / Markdown / HTML / DOCX / FB2 / MOBI / AZW3 / JSON / CSV）"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 16V4M8 8l4-4 4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>&nbsp;导入</button>
         <button class="icon-btn" data-action="nav" data-route="groups" title="分组管理"><svg class="icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
         <button class="icon-btn" data-action="pick-dir" title="数据目录"><svg class="icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg></button>
         <button class="icon-btn" data-action="go-ask" title="问书"><svg class="icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.5 9.5 0 0 1-4-.9L3 21l1.9-4.5A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z"/></svg></button>
@@ -2264,7 +2264,7 @@ function renderShelf(route){
     <div class="row-meta">${esc(b.group||'未分组')}</div><div class="row-meta">${b.finished?'已读完':'已读 '+bookPercent(b)+'%'}</div>
     <div class="row-actions"><button class="icon-btn" data-action="book-read" data-id="${attr(b.id)}" title="阅读">${ic('play',16)}</button><button class="icon-btn" data-action="book-menu" data-id="${attr(b.id)}" title="更多">${ic('more',16)}</button></div></div>`).join('')+'</div>';
  }
- h+=`<div style="margin-top:44px;color:var(--WR_BC6);font-size:12px;text-align:center">拖入 TXT / EPUB / JSON / CSV 即可导入 · 书卡可拖到下方分组</div>`;
+ h+=`<div style="margin-top:44px;color:var(--WR_BC6);font-size:12px;text-align:center">拖入书籍文件即可导入 · 支持 TXT / EPUB / Markdown / HTML / DOCX / FB2 / MOBI / AZW3 · 书卡可拖到下方分组</div>`;
  if(ui.selectMode) h+=`<div class="select-mode-hint">批量管理模式：点书卡勾选，底部操作条可批量移动分组或移出书架。</div>`;
  h+=renderBatchBar();
  return h;
