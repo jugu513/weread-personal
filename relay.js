@@ -50,20 +50,22 @@ function sendJSON(res, code, obj) {
 
 /* ---------- 静态文件 ---------- */
 function findHtml() {
-  const preferred = ['微信读书个人版-发布版.html', '微信读书个人版.html', 'index.html'];
+  const preferred = ['微信读书个人版-v1.0.0.html', '微信读书个人版.html', 'index.html'];
   for (const name of preferred) {
     const p = path.join(ROOT, name);
     if (fs.existsSync(p)) return p;
   }
   try {
     const list = fs.readdirSync(ROOT).filter(f => /\.html?$/i.test(f));
+    const named = list.find(f => /^微信读书个人版/.test(f));
+    if (named) return path.join(ROOT, named);
     if (list.length) return path.join(ROOT, list[0]);
   } catch (e) {}
   return null;
 }
 function serveHtml(res) {
   const file = findHtml();
-  if (!file) return send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, '未找到主程序 HTML：请把 relay.js 和「微信读书个人版-发布版.html」放在同一目录。');
+  if (!file) return send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, '未找到主程序 HTML：请把 relay.js 和主程序 HTML 放在同一目录。');
   let buf;
   try { buf = fs.readFileSync(file); }
   catch (e) { return send(res, 500, { 'Content-Type': 'text/plain; charset=utf-8' }, '读取主程序失败：' + e.message); }
