@@ -1,8 +1,8 @@
 /* 微信读书个人版 · 本机服务（零依赖组件）
  * 一个进程做四件事：
  *   1. 静态托管：用 http://127.0.0.1:8794 打开主程序，避开 file:// 下 IndexedDB 被禁的问题
- *   2. 同源 AI 代理：/?to=<完整地址> 转发到服务商，绕开浏览器 CORS（内置免费模型靠它）
- *   3. 数据镜像：/api/data/snapshot 等键落到 data/ 目录，原子写 + 保留上一份 .bak
+ *   2. AI 请求代发：/?to=<完整地址> 转发到服务商，绕开浏览器 CORS（官方内置免费模型靠它）
+ *   3. 数据备份：/api/data/snapshot 等键落到 data/ 目录，原子写 + 保留上一份 .bak
  *   4. 健康检查：/health 与 /api/boot，供启动器和页面探测
  * 零依赖，Node.js 直接运行：node relay.js [--open]
  * 只监听 127.0.0.1；密钥由浏览器放在 Authorization 头里透传，本程序不记录、不落盘。
@@ -47,7 +47,6 @@ function send(res, code, headers, body) {
 function sendJSON(res, code, obj) {
   send(res, code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(obj));
 }
-function log(msg) { console.log('[' + new Date().toTimeString().slice(0, 8) + '] ' + msg); }
 
 /* ---------- 静态文件 ---------- */
 function findHtml() {
@@ -74,7 +73,7 @@ function serveHtml(res) {
   res.end(buf);
 }
 
-/* ---------- 数据镜像 ---------- */
+/* ---------- 数据备份 ---------- */
 function dataFile(key) { return path.join(DATA_DIR, key + '.json'); }
 function ensureDataDir() { fs.mkdirSync(DATA_DIR, { recursive: true }); }
 function listData() {
@@ -137,28 +136,34 @@ async function assertSafeTarget(u) {
   if (!/^https?:$/.test(u.protocol)) throw new Error('只支持 http/https');
   if (u.username || u.password) throw new Error('目标地址不允许携带账号密码');
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (ALLOW_LOCAL_TARGET) return;
+  if (ALLOW_LOCAL_TARGET) return null;
   const cached = hostCache.get(host);
   if (cached && cached.exp > Date.now()) {
     if (!cached.ok) throw new Error(cached.msg);
-    return;
+    return cached.pin || null;
   }
   const fail = msg => { hostCache.set(host, { ok: false, msg, exp: Date.now() + 60000 }); throw new Error(msg); };
   if (/^localhost$/i.test(host)) fail('拒绝代理到 localhost（本机服务不充当中转跳板）');
-  if (net.isIP(host)) { if (ipIsPrivate(host)) fail('拒绝代理到内网地址'); return; }
+  if (net.isIP(host)) {
+    if (ipIsPrivate(host)) fail('拒绝代理到内网地址');
+    return { address: host, family: net.isIPv6(host) ? 6 : 4 };
+  }
   let addrs;
   try { addrs = await dns.promises.lookup(host, { all: true }); }
   catch (e) { fail('域名解析失败：' + host); }
   if (!addrs || !addrs.length) fail('域名解析失败：' + host);
   if (addrs.some(a => ipIsPrivate(a.address))) fail('拒绝代理到内网地址：' + host);
-  hostCache.set(host, { ok: true, exp: Date.now() + 60000 });
+  const pin = { address: addrs[0].address, family: addrs[0].family };
+  hostCache.set(host, { ok: true, exp: Date.now() + 60000, pin });
+  return pin;
 }
 function proxyRequest(req, res, targetUrl) {
   let u;
   try { u = new URL(targetUrl); }
   catch (e) { return send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'bad target'); }
-  assertSafeTarget(u).then(() => {
+  assertSafeTarget(u).then(pin => {
     const mod = u.protocol === 'https:' ? https : http;
+    const host = u.hostname.replace(/^\[|\]$/g, '');
     const headers = Object.assign({}, req.headers);
     delete headers['x-relay-target'];
     delete headers['host'];
@@ -167,12 +172,13 @@ function proxyRequest(req, res, targetUrl) {
     delete headers['referer'];
     const up = mod.request({
       protocol: u.protocol,
-      hostname: u.hostname,
+      hostname: host,
       port: u.port || undefined,
       path: u.pathname + u.search,
       method: req.method,
       headers: headers,
-      timeout: 180000
+      timeout: 180000,
+      lookup: pin ? (h, o, cb) => cb(null, pin.address, pin.family) : undefined
     }, upRes => {
       const outHeaders = {};
       for (const k of Object.keys(upRes.headers || {})) {
@@ -210,7 +216,7 @@ async function handle(req, res) {
   }
   if (pathname === '/api/boot') {
     return sendJSON(res, 200, {
-      ok: true, version: VERSION, dataDir: DATA_DIR, keys: Array.from(DATA_KEYS),
+      ok: true, service: 'weread-personal', version: VERSION, dataDir: DATA_DIR, keys: Array.from(DATA_KEYS),
       snapshot: listData().snapshot || null
     });
   }
