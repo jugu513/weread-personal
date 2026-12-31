@@ -77,6 +77,19 @@ try {
   ok('relay.js 语法通过 node --check', false, String(e.stderr || e.message).slice(0, 120));
 }
 
+/* 5b. 页面脚本语法 */
+try {
+  const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  if (!scripts.length) throw new Error('页面里没有 script');
+  const tmp = path.join(os.tmpdir(), 'wr-check-page-' + process.pid + '.js');
+  fs.writeFileSync(tmp, scripts.join('\n;\n'), 'utf8');
+  execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' });
+  fs.unlinkSync(tmp);
+  ok('页面脚本语法通过 node --check', true);
+} catch (e) {
+  ok('页面脚本语法通过 node --check', false, String(e.stderr || e.message).slice(0, 120));
+}
+
 /* 6. 文档与配置引用 */
 const readme = read('README.md');
 const faq = read('docs/FAQ.md');
