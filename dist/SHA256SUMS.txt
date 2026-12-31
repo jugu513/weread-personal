@@ -1,3 +1,0 @@
-8308e680b468ae86b084e0e78e4c5be48ae87aef144f222bbd0e7b1b262814d2  weread-personal-v1.0.1.html
-b5a76455e43d19d71567b0cc9b5956746eaa52625182939d471ad6fbc18d0427  weread-personal-v1.0.1-Windows-Green-Portable-Tauri.zip
-bda090d5b0bb3f2798bc322adf4b3a608f6027a0c1c038ce113443e9ad8349c6  weread-personal-v1.0.1.zip

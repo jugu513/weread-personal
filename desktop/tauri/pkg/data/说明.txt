@@ -1,0 +1,6 @@
+这里是微信读书个人版的数据目录。
+
+书、进度、笔记、设置和快照由程序写入本目录。备份或迁移时，先退出程序，再复制整个 data 文件夹。
+startup-error.log 是启动失败日志；service-output.log 是本机服务的输出日志。
+app-data 是 WebView2 的本地存储（含缓存、localStorage/IndexedDB），正常不要删除；确需清理请先退出程序。
+.relay-token 是本机服务的访问令牌，每次启动重新生成；删除无妨，下次启动会重写。

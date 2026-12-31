@@ -1,6 +1,6 @@
 # 微信读书个人版桌面壳（Tauri 2）
 
-Windows 绿色免安装版用的桌面壳，负责起本机服务、开 WebView2 窗口、管理数据目录和退出清理，不改变 `微信读书个人版-v1.0.1.html` 的应用逻辑。
+Windows 绿色免安装版用的桌面壳，负责起本机服务、开 WebView2 窗口、管理数据目录和退出清理，不改变 `微信读书个人版-v1.0.2.html` 的应用逻辑。
 
 目录布局（与绿色包内一致）：
 
@@ -24,3 +24,6 @@ Windows 绿色免安装版用的桌面壳，负责起本机服务、开 WebView2
 ```
 
 产物 `weread-desktop.exe` 改名为 `微信读书个人版.exe`，连同 `WebView2Loader.dll` 放进绿色包根目录。图标用 `icons/icon.ico`。
+
+
+绿色包内的 `README.md`、`使用说明.md`、`data/说明.txt` 取自本目录 `pkg/`；打包时把 `app/index.html` 换成当前版本的主程序、`app/relay.js` 换成仓库根的同名文件，再连同 `app/runtime/node/` 一起压成 zip。本机服务 v3 的随机令牌写入 `data/.relay-token`，壳只轮询 `/api/boot`，不需要改代码即可配合。

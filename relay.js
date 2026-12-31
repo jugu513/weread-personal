@@ -1,12 +1,18 @@
 /* 微信读书个人版 · 本机服务（零依赖组件）
  * 一个进程做四件事：
  *   1. 静态托管：用 http://127.0.0.1:8794 打开主程序，避开 file:// 下 IndexedDB 被禁的问题
- *   2. AI 请求代发：/?to=<完整地址> 转发到服务商，绕开浏览器 CORS（官方内置免费模型靠它）
+ *   2. AI 请求代发：/?to=<完整地址> 转发到服务商，绕开浏览器 CORS
  *   3. 数据备份：/api/data/snapshot 等键落到 data/ 目录，原子写 + 保留上一份 .bak
  *   4. 健康检查：/health 与 /api/boot，供启动器和页面探测
  * 零依赖，Node.js 直接运行：node relay.js [--open]
  * 只监听 127.0.0.1；密钥由浏览器放在 Authorization 头里透传，本程序不记录、不落盘。
  * 代理默认只允许公网 https/http 目标，拒绝 localhost 与内网地址（防本机服务被当成内网跳板）。
+ *
+ * 访问控制（v3）：
+ *   - Host 必须是 127.0.0.1:<port> / localhost:<port>（挡 DNS rebinding）；
+ *   - 带 Origin 的请求只接受本机同源与 file://（Origin: null），跨站一律 403；
+ *   - 数据读写与代理接口要带 X-WR-Token（启动时随机生成，写 data/.relay-token，
+ *     并由 /api/boot 交给同源页面）。其它网页因此读不到快照，也不能拿它当代理。
  */
 'use strict';
 const http = require('http');
@@ -15,9 +21,10 @@ const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
 const net = require('net');
+const crypto = require('crypto');
 const { exec } = require('child_process');
 
-const VERSION = '2.0';
+const VERSION = '3.0';
 const PORT = Number(process.env.WR_RELAY_PORT || 8794);
 const HOST = '127.0.0.1';
 const ROOT = __dirname;
@@ -26,11 +33,12 @@ const ALLOW_LOCAL_TARGET = process.env.WR_RELAY_ALLOW_LOCAL === '1';
 const MAX_DATA_BODY = 32 * 1024 * 1024;
 const DATA_KEYS = new Set(['snapshot', 'library', 'marks', 'chats', 'settings']);
 const OPEN_BROWSER = process.argv.includes('--open') || process.env.WR_OPEN === '1';
+const TOKEN_FILE = path.join(DATA_DIR, '.relay-token');
+const TOKEN = crypto.randomBytes(16).toString('hex');
 
 const CORS = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, content-type, x-relay-target',
+  'Access-Control-Allow-Headers': 'authorization, content-type, x-relay-target, x-wr-token',
   'Access-Control-Max-Age': '86400'
 };
 
@@ -48,9 +56,50 @@ function sendJSON(res, code, obj) {
   send(res, code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(obj));
 }
 
+/* ---------- 访问控制 ---------- */
+function allowedOriginValue(origin) {
+  if (origin == null || origin === '') return '';
+  const o = String(origin).toLowerCase();
+  if (o === 'null') return 'null';
+  if (o === 'http://127.0.0.1:' + PORT || o === 'http://localhost:' + PORT) return o;
+  return null;
+}
+function gate(req, res) {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (host !== ('127.0.0.1:' + PORT) && host !== ('localhost:' + PORT)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('forbidden host');
+    return false;
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    const o = allowedOriginValue(origin);
+    if (o === null) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('forbidden origin');
+      return false;
+    }
+    if (o) {
+      res.setHeader('Access-Control-Allow-Origin', o);
+      res.setHeader('Vary', 'Origin');
+    }
+  }
+  return true;
+}
+function hasToken(req) {
+  const t = String(req.headers['x-wr-token'] || '');
+  if (t.length !== TOKEN.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN)); } catch (e) { return false; }
+}
+function requireToken(req, res) {
+  if (hasToken(req)) return true;
+  sendJSON(res, 401, { ok: false, error: 'token required' });
+  return false;
+}
+
 /* ---------- 静态文件 ---------- */
 function findHtml() {
-  const preferred = ['微信读书个人版-v1.0.1.html', '微信读书个人版.html', 'index.html'];
+  const preferred = ['微信读书个人版-v1.0.2.html', '微信读书个人版.html', 'index.html'];
   for (const name of preferred) {
     const p = path.join(ROOT, name);
     if (fs.existsSync(p)) return p;
@@ -78,6 +127,13 @@ function serveHtml(res) {
 /* ---------- 数据备份 ---------- */
 function dataFile(key) { return path.join(DATA_DIR, key + '.json'); }
 function ensureDataDir() { fs.mkdirSync(DATA_DIR, { recursive: true }); }
+function writeTokenFile() {
+  try {
+    ensureDataDir();
+    fs.writeFileSync(TOKEN_FILE, TOKEN + '\n', { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(TOKEN_FILE, 0o600); } catch (e) {}
+  } catch (e) {}
+}
 function listData() {
   const out = {};
   try {
@@ -168,6 +224,7 @@ function proxyRequest(req, res, targetUrl) {
     const host = u.hostname.replace(/^\[|\]$/g, '');
     const headers = Object.assign({}, req.headers);
     delete headers['x-relay-target'];
+    delete headers['x-wr-token'];
     delete headers['host'];
     delete headers['content-length'];
     delete headers['origin'];
@@ -206,6 +263,7 @@ function proxyRequest(req, res, targetUrl) {
 
 /* ---------- 路由 ---------- */
 async function handle(req, res) {
+  if (!gate(req, res)) return;
   if (req.method === 'OPTIONS') return send(res, 204, {}, '');
   const url = new URL(req.url, 'http://' + HOST + ':' + PORT);
   const pathname = url.pathname;
@@ -219,14 +277,16 @@ async function handle(req, res) {
   if (pathname === '/api/boot') {
     return sendJSON(res, 200, {
       ok: true, service: 'weread-personal', version: VERSION, dataDir: DATA_DIR, keys: Array.from(DATA_KEYS),
-      snapshot: listData().snapshot || null
+      snapshot: listData().snapshot || null, token: TOKEN
     });
   }
   if (pathname === '/api/data' && req.method === 'GET') {
+    if (!requireToken(req, res)) return;
     return sendJSON(res, 200, { ok: true, dataDir: DATA_DIR, keys: listData() });
   }
   const m = /^\/api\/data\/([A-Za-z0-9_-]{1,32})$/.exec(pathname);
   if (m) {
+    if (!requireToken(req, res)) return;
     const key = m[1];
     if (!DATA_KEYS.has(key)) return sendJSON(res, 400, { ok: false, error: 'key not allowed' });
     const file = dataFile(key);
@@ -256,11 +316,13 @@ async function handle(req, res) {
     return sendJSON(res, 405, { ok: false, error: 'method not allowed' });
   }
 
-  /* AI 代理：新方式 /?to=<完整地址>，兼容旧方式 X-Relay-Target + 原路径 */
+  /* AI 代理：新方式 /?to=<完整地址>，兼容旧方式 X-Relay-Target + 原路径。
+     要求 X-WR-Token：其它网页拿不到令牌，也就不能把本机服务当公网代理用。 */
   const to = url.searchParams.get('to');
   const legacy = String(req.headers['x-relay-target'] || '');
-  if (to) return proxyRequest(req, res, to);
-  if (legacy) {
+  if (to || legacy) {
+    if (!requireToken(req, res)) return;
+    if (to) return proxyRequest(req, res, to);
     let origin = legacy;
     if (!/^https?:\/\//i.test(origin)) origin = 'https://' + origin;
     return proxyRequest(req, res, origin.replace(/\/+$/, '') + req.url);
@@ -311,6 +373,7 @@ server.on('error', e => {
   process.exit(1);
 });
 ensureDataDir();
+writeTokenFile();
 server.listen(PORT, HOST, () => {
   const html = findHtml();
   console.log('[OK] 微信读书个人版本机服务已启动：http://' + HOST + ':' + PORT + '/');

@@ -1,3 +1,7 @@
 desktop/tauri/target/
 desktop/tauri/dist/
 desktop/tauri/gen/
+# 发布物（zip/html 成品与校验和）不进版本库，跟着 Release 走
+/dist/
+# 本机服务运行时数据（含快照与 .relay-token）
+/data/
