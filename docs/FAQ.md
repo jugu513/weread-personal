@@ -67,22 +67,22 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 Windows：
 
 ```powershell
-certutil -hashfile weread-personal-v1.0.3.zip SHA256
+certutil -hashfile weread-personal-v1.0.4.zip SHA256
 ```
 
 结果和 `SHA256SUMS.txt` 里对应的一行一致即可。
 
 ## 桌面版怎么用
 
-下载 `weread-personal-v1.0.3-Windows-Green-Portable-Tauri.zip`，解压双击 `微信读书个人版.exe`。桌面壳自带 Node 运行时，不用另装 Node.js；窗口打开自动起本机服务，关窗即停。书、笔记和备份仍在 `data/`，与 zip 版格式一致。
+下载 `weread-personal-v1.0.4-Windows-Green-Portable-Tauri.zip`，解压双击 `微信读书个人版.exe`。桌面壳自带 Node 运行时，不用另装 Node.js；窗口打开自动起本机服务，关窗即停。书、笔记和备份仍在 `data/`，与 zip 版格式一致。
 
 需要 Windows 10 1809+ / 11 和 Microsoft Edge WebView2 Runtime。
 
 ## 有构建步骤吗，源码在哪
 
-没有构建。`微信读书个人版-v1.0.3.html` 就是成品，也是唯一要改的文件。
+没有构建。`微信读书个人版-v1.0.4.html` 就是成品，也是唯一要改的文件。
 
-`relay.js` 是可选的本机服务，不参与页面构建；`微信读书个人版-v1.0.3.txt` 是同内容文本副本。页面里内嵌了一份 `relay.js` 供「下载本机服务」用，改完 `relay.js` 要同步进 HTML。`node dev/check.mjs` 会检查两者一致、版本号和 HTML / TXT 是否相同。
+`relay.js` 是可选的本机服务，不参与页面构建；`微信读书个人版-v1.0.4.txt` 是同内容文本副本。页面里内嵌了一份 `relay.js` 供「下载本机服务」用，改完 `relay.js` 要同步进 HTML。`node dev/check.mjs` 会检查两者一致、版本号和 HTML / TXT 是否相同。
 
 ## macOS / Linux 怎么用
 

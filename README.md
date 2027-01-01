@@ -6,11 +6,11 @@
 
 | 形态 | 文件 | 怎么用 |
 |---|---|---|
-| Windows 桌面绿色版 | `weread-personal-v1.0.3-Windows-Green-Portable-Tauri.zip` | 解压双击 `微信读书个人版.exe`，独立窗口，自带 Node 运行时，需 WebView2 |
-| 单文件 HTML | `weread-personal-v1.0.3.html` | 浏览器打开，数据存在浏览器里 |
-| 完整绿色包 | `weread-personal-v1.0.3.zip` | 解压后双击 HTML；要内置 AI 自动备份或跨域代发时另装 Node.js 并运行 `启动本机转发机.bat` |
+| Windows 桌面绿色版 | `weread-personal-v1.0.4-Windows-Green-Portable-Tauri.zip` | 解压双击 `微信读书个人版.exe`，独立窗口，自带 Node 运行时，需 WebView2 |
+| 单文件 HTML | `weread-personal-v1.0.4.html` | 浏览器打开，数据存在浏览器里 |
+| 完整绿色包 | `weread-personal-v1.0.4.zip` | 解压后双击 HTML；要内置 AI 自动备份或跨域代发时另装 Node.js 并运行 `启动本机转发机.bat` |
 
-三份包里的主程序是同一份 `微信读书个人版-v1.0.3.html`。
+三份包里的主程序是同一份 `微信读书个人版-v1.0.4.html`。
 
 ![阅读器](screenshots/reader.png)
 
@@ -38,12 +38,12 @@
 
 换浏览器或清缓存会丢数据，记得在「设置」里定期导出备份。导出的备份不带密钥，恢复后要重填。
 
-主程序 MD5：`96bcc778a1ccde568d1d5c67df09a646`。Release 里的 `SHA256SUMS.txt` 对应全部下载文件，Windows 可用 `certutil -hashfile 文件名 SHA256` 核对。常见问题见 [docs/FAQ.md](docs/FAQ.md)。
+主程序 MD5：`8a1b447a8a55e3c33f2aee6105b13b18`。Release 里的 `SHA256SUMS.txt` 对应全部下载文件，Windows 可用 `certutil -hashfile 文件名 SHA256` 核对。常见问题见 [docs/FAQ.md](docs/FAQ.md)。
 
 ## 文件说明
 
-- `微信读书个人版-v1.0.3.html`：主程序
-- `微信读书个人版-v1.0.3.txt`：同内容文本副本
+- `微信读书个人版-v1.0.4.html`：主程序
+- `微信读书个人版-v1.0.4.txt`：同内容文本副本
 - `relay.js`、`启动本机转发机.bat`、`本机转发机-停止.bat`：可选本机服务
 - `docs/FAQ.md`、`LICENSE`、`screenshots/`：说明、许可与截图
 - `desktop/tauri/`：Windows 桌面壳源码

@@ -99,7 +99,7 @@ function requireToken(req, res) {
 
 /* ---------- 静态文件 ---------- */
 function findHtml() {
-  const preferred = ['微信读书个人版-v1.0.3.html', '微信读书个人版.html', 'index.html'];
+  const preferred = ['微信读书个人版-v1.0.4.html', '微信读书个人版.html', 'index.html'];
   for (const name of preferred) {
     const p = path.join(ROOT, name);
     if (fs.existsSync(p)) return p;
