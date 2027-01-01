@@ -3847,7 +3847,7 @@ WR.tts = (function(){
    if(_pf&&_pf.key===wantKey){ const hit=_pf.p; _pf=null; blob=await hit; }
    if(!blob) blob=await cap.synth(speakTxt);
    /* 预取下一句：失败静默，下一句自己重发 */
-   if(cnf('prefetch',true)!==false){
+   if(eng==='edge'&&cnf('prefetch',true)!==false){ /* 只给免费的 Edge 预取，MiMo 用你自己的额度不替你先花 */
     const nt=S.tasks[idx+1];
     if(nt){ const txt2=normalize(nt.text), key2=sig+'\n'+txt2; if(!(_pf&&_pf.key===key2)){ _pf={key:key2,p:Promise.resolve().then(()=>cap.synth(txt2)).catch(()=>null)}; } }
    }

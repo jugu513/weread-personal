@@ -1,3 +1,3 @@
-f7ad9270a793ec0d85d9c39d64239a1c330fe9d6fca5d295735d37986d2628e7  weread-personal-v1.0.4.html
-56c5f7f3df6240576b767fce8c501e5e21b6efb892ded0e8bc93ee7cb15cb30e  weread-personal-v1.0.4-Windows-Green-Portable-Tauri.zip
-b6bb06c35e18282f38a8610324835b392c221cf23070254c32bb08557dcdc91a  weread-personal-v1.0.4.zip
+b2c1a409313855eb1e383969922c51cea3853dc1f85ec43055f11f91e52c2083  weread-personal-v1.0.4.html
+ca3dfaf92bd1a62665d0581ee194707c96dbc853f89777e6a893b900abf7e435  weread-personal-v1.0.4-Windows-Green-Portable-Tauri.zip
+a7c977be68c56bd8c7cda9ca62cf0d5ca30dbb181b23a93cf7bbf1fd09176a07  weread-personal-v1.0.4.zip
