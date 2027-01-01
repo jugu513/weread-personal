@@ -114,9 +114,9 @@ if (exists('desktop/tauri/dist/index.html')) {
 
 /* 7. 校验和文件（dist 不入库，存在才核） */
 const sumsName = 'SHA256SUMS.txt';
+const map = new Map();
 if (exists(sumsName)) {
   const lines = read(sumsName).trim().split(/\r?\n/).filter(Boolean);
-  const map = new Map();
   for (const l of lines) {
     const mm = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(l.trim());
     if (mm) map.set(mm[2], mm[1]);
@@ -131,6 +131,38 @@ if (exists(sumsName)) {
   }
 } else {
   console.log('  skip 根目录无 SHA256SUMS.txt（发布资产时生成）');
+}
+
+/* 8. 发版一致性：页面指纹、行数/字节、dist 资产与版本 */
+const htmlBuf = fs.readFileSync(path.join(ROOT, htmlName));
+const htmlSha256 = crypto.createHash('sha256').update(htmlBuf).digest('hex');
+const htmlLines = htmlBuf.toString('utf8').split('\n').length - 1;
+const htmlBytes = htmlBuf.length;
+console.log('  成品 ' + htmlLines + ' 行 / ' + htmlBytes + ' 字节 · SHA256 ' + htmlSha256);
+ok('README 的 MD5 与成品一致', readme.includes('主程序 MD5：`' + htmlMd5 + '`'), '实际 ' + htmlMd5);
+ok('桌面包 README 版本与成品一致', read('desktop/tauri/pkg/README.md').includes('V' + version), '版本 ' + version);
+const distDir = path.join(ROOT, 'dist');
+const expectedDist = [assetBase + '.html', assetBase + '.zip', assetBase + '-Windows-Green-Portable-Tauri.zip', 'SHA256SUMS.txt'];
+if (exists('dist')) {
+  const actualDist = fs.readdirSync(distDir).filter((f) => fs.statSync(path.join(distDir, f)).isFile()).sort();
+  ok('dist 无清单外旧文件', actualDist.every((f) => expectedDist.includes(f)), actualDist.filter((f) => !expectedDist.includes(f)).join(', '));
+  if (exists('dist/SHA256SUMS.txt')) {
+    ok('dist/SHA256SUMS.txt 与根 SHA256SUMS.txt 一致', read('dist/SHA256SUMS.txt') === read('SHA256SUMS.txt'));
+  }
+  ok('SHA256SUMS 含页面 SHA256', map.get(assetBase + '.html') === htmlSha256, '实算 ' + htmlSha256);
+  const distHtml = path.join(distDir, assetBase + '.html');
+  ok('dist/' + assetBase + '.html 与成品一致', fs.existsSync(distHtml) && sha256(distHtml) === htmlSha256);
+}
+
+/* 9. 续读锚点回归 */
+for (const [name, rel] of [['续读锚点回归', 'dev/tool/tests/anchor.test.mjs'],
+                          ['备份 zip 与合并回归', 'dev/tool/tests/backup-merge.test.mjs']]) {
+  try {
+    const out = execFileSync(process.execPath, [path.join(ROOT, rel)], { encoding: 'utf8', stdio: 'pipe' });
+    ok(name + '通过', true, out.trim().split('\n').pop());
+  } catch (e) {
+    ok(name + '通过', false, String(e.stdout || e.stderr || e.message).trim().split('\n').slice(-3).join(' | '));
+  }
 }
 
 report();

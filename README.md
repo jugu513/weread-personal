@@ -38,7 +38,7 @@
 
 换浏览器或清缓存会丢数据，记得在「设置」里定期导出备份。导出的备份不带密钥，恢复后要重填。
 
-主程序 MD5：`ec9b3efa35db4ecf9c038b072d081bbc`。Release 里的 `SHA256SUMS.txt` 对应全部下载文件，Windows 可用 `certutil -hashfile 文件名 SHA256` 核对。常见问题见 [docs/FAQ.md](docs/FAQ.md)。
+主程序 MD5：`7c645fed82e0fcd5e43d06bb558a1ec9`。Release 里的 `SHA256SUMS.txt` 对应全部下载文件，Windows 可用 `certutil -hashfile 文件名 SHA256` 核对。常见问题见 [docs/FAQ.md](docs/FAQ.md)。
 
 ## 文件说明
 

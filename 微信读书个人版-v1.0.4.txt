@@ -1743,6 +1743,93 @@ function stateForExport(){
  }catch(e){}
  return o;
 }
+/* 备份包：store 模式 zip（不引库、不压缩已压缩内容），内含 manifest.json、
+   导入说明.txt 与 data/backup.json。读端拒绝越界路径、加密包与损坏条目。 */
+const _CRCT=(()=>{const t=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[i]=c>>>0;}return t;})();
+function _crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=_CRCT[(c^u8[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function zipPack(files){
+ const enc=new TextEncoder(), parts=[], cd=[]; let off=0;
+ for(const f of files){
+  const nm=enc.encode(f.name), data=enc.encode(f.text), crc=_crc32(data);
+  const lh=new Uint8Array(30+nm.length), dv=new DataView(lh.buffer);
+  dv.setUint32(0,0x04034b50,true); dv.setUint16(4,20,true); dv.setUint16(6,0x0800,true);
+  dv.setUint32(14,crc,true); dv.setUint32(18,data.length,true); dv.setUint32(22,data.length,true);
+  dv.setUint16(26,nm.length,true); lh.set(nm,30);
+  parts.push(lh,data);
+  const ch=new Uint8Array(46+nm.length), cv=new DataView(ch.buffer);
+  cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true);
+  cv.setUint16(8,0x0800,true); cv.setUint32(16,crc,true); cv.setUint32(20,data.length,true);
+  cv.setUint32(24,data.length,true); cv.setUint16(28,nm.length,true); cv.setUint32(42,off,true);
+  ch.set(nm,46); cd.push(ch); off+=lh.length+data.length;
+ }
+ const cdSize=cd.reduce((n,x)=>n+x.length,0), eocd=new Uint8Array(22), ev=new DataView(eocd.buffer);
+ ev.setUint32(0,0x06054b50,true); ev.setUint16(8,files.length,true); ev.setUint16(10,files.length,true);
+ ev.setUint32(12,cdSize,true); ev.setUint32(16,off,true);
+ const all=[...parts,...cd,eocd]; let total=0; for(const x of all) total+=x.length;
+ const res=new Uint8Array(total); let pos=0; for(const x of all){ res.set(x,pos); pos+=x.length; }
+ return res;
+}
+function zipUnpack(buf){
+ const u8=buf instanceof Uint8Array?buf:new Uint8Array(buf), dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+ let eo=-1; for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--){ if(dv.getUint32(i,true)===0x06054b50){eo=i;break;} }
+ if(eo<0) throw new Error('不是有效的 zip 备份包');
+ const n=dv.getUint16(eo+10,true), cdOff=dv.getUint32(eo+16,true), dec=new TextDecoder(), out={};
+ let p=cdOff;
+ for(let i=0;i<n;i++){
+  if(p+46>u8.length||dv.getUint32(p,true)!==0x02014b50) throw new Error('zip 目录损坏');
+  const flags=dv.getUint16(p+8,true), meth=dv.getUint16(p+10,true), crc=dv.getUint32(p+16,true);
+  const sz=dv.getUint32(p+24,true), nlen=dv.getUint16(p+28,true), elen=dv.getUint16(p+30,true), clen=dv.getUint16(p+32,true), lo=dv.getUint32(p+42,true);
+  const name=dec.decode(u8.subarray(p+46,p+46+nlen));
+  if(name.includes('..')||name.startsWith('/')) throw new Error('zip 里有越界路径，已拒绝');
+  if(flags&1) throw new Error('zip 已加密，请先解压后导入');
+  if(meth!==0) throw new Error('暂不支持压缩的 zip 条目，请用本程序导出的备份包');
+  const start=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true);
+  const data=u8.subarray(start,start+sz);
+  if(_crc32(data)!==crc) throw new Error('zip 条目损坏：'+name);
+  out[name]=dec.decode(data); p+=46+nlen+elen+clen;
+ }
+ return out;
+}
+/* 备份合并规则：只补不覆盖，幂等。
+   书按 id 对齐（同 id 保留本机、进度取 lastRead 新者）；marks 按 id 去重取新；
+   chats 按 id 并集；stats 按天取大；settings 只恢复分组与目标，主题字号不动。 */
+function mergeBackupState(cur,inc){
+ const out=JSON.parse(JSON.stringify(cur||{})), src=inc||{};
+ const ts=x=>Number(x&&(x.updatedAt||x.time||x.at))||0;
+ const byId=(a,b,mode)=>{
+  const map=new Map();
+  for(const x of (Array.isArray(a)?a:[])) if(x&&x.id!=null) map.set(x.id,x);
+  for(const x of (Array.isArray(b)?b:[])){
+   if(!x||x.id==null) continue;
+   const old=map.get(x.id);
+   if(!old) map.set(x.id,x);
+   else if(mode==='new'&&ts(x)>ts(old)) map.set(x.id,x);
+  }
+  return [...map.values()];
+ };
+ const bmap=new Map();
+ for(const b of (Array.isArray(out.books)?out.books:[])) if(b&&b.id!=null) bmap.set(b.id,b);
+ for(const b of (Array.isArray(src.books)?src.books:[])){
+  if(!b||b.id==null) continue;
+  const old=bmap.get(b.id);
+  if(!old) bmap.set(b.id,b);
+  else if((Number(b.lastRead)||0)>(Number(old.lastRead)||0)){
+   if(b.progress) old.progress=b.progress;
+   old.lastRead=b.lastRead; old.finished=!!(old.finished||b.finished);
+  }
+ }
+ out.books=[...bmap.values()];
+ out.marks=byId(out.marks,src.marks,'new');
+ out.chats=byId(out.chats,src.chats,'local');
+ const s0=out.stats||{}, s1=src.stats||{};
+ if(s1.days){ const d=Object.assign({},s0.days||{}); for(const k in s1.days) d[k]=Math.max(Number(d[k])||0,Number(s1.days[k])||0); s0.days=d; }
+ if(s1.perBook){ const d=Object.assign({},s0.perBook||{}); for(const k in s1.perBook) d[k]=Math.max(Number(d[k])||0,Number(s1.perBook[k])||0); s0.perBook=d; }
+ if(s1.totalSec) s0.totalSec=Math.max(Number(s0.totalSec)||0,Number(s1.totalSec)||0);
+ out.stats=s0;
+ if(src.settings&&src.settings.goal) out.settings.goal=src.settings.goal;
+ if(Array.isArray(src.settings&&src.settings.groups)) src.settings.groups.forEach(function(g){ ensureGroup(g); });
+ return out;
+}
 function stateForFile(){ return JSON.stringify(state,null,2); }
 /* ---------- 本机服务（可选）：静态托管 + 请求代发 + 数据备份 ----------
    服务不进成品，只有双击启动器时才有。页面探测 /api/boot：
@@ -2747,6 +2834,9 @@ function openReader(id,q){
  reader.chapter=normCh(Number.isFinite(chFromUrl)?chFromUrl:(b.progress.chapter||0),(b.chapters||[]).length-1);
  const spFromUrl=(q&&q.has('spread'))?parseInt(q.get('spread'),10):NaN;
  reader.spread=Number.isFinite(spFromUrl)?spFromUrl:(b.progress.spread||0);
+ /* 续读锚点优先：老进度只有 chapter/spread/ratio，缺 anchor 时保持原样 */
+ const _a=b.progress&&b.progress.anchor;
+ reader._anchorStart=(_a&&_a.ci===reader.chapter&&typeof _a.pi==='number')?_a:null;
  $('#reader-book-title').textContent=b.title;
  $('#reader-shelf-state').innerHTML=ic('check',13)+'&nbsp;已在书架 · '+esc(b.author);
  renderCatalog();
@@ -2858,8 +2948,13 @@ function highlightFindInHTML(html,find,nextFi){
  });
  return div.innerHTML;
 }
-function chapterHTML(ch,find){
- const paras=String(ch.content||'').split(/\n{2,}/).filter(x=>x.trim());
+function chapterHTML(ch,find,startAt){
+ const all=String(ch.content||'').split(/\n{2,}/).filter(x=>x.trim());
+ /* 续读锚点：在 (pi,po) 处把首段劈开再排，首屏第一个字就是上次读到的位置。
+    data-pi 保留原段号，标注与 loc 各管各的，不随显示层截断漂移。 */
+ const st=startAt&&typeof startAt.pi==='number'&&startAt.pi>=0&&startAt.pi<all.length?startAt:null;
+ const piBase=st?st.pi:0;
+ const paras=st?all.slice(st.pi).map((p,i)=>i===0&&st.po>0?p.slice(Math.min(p.length,st.po)):p):all;
  let fi=0; const nextFi=()=>fi++;
  /* 优化8：空章节/空书显示友好提示，不再白屏（即便 title 也为空时仍给出导入指引） */
  if(!paras.length){
@@ -2872,9 +2967,9 @@ function chapterHTML(ch,find){
  let ht=applyAnnMarks(esc(ch.title||''),-1);
  ht=highlightFindInHTML(ht,find,nextFi);
  return `<h3>${ht}</h3>`+paras.map((p,i)=>{
-   let h=applyAnnMarks(esc(p),i);
+   let h=applyAnnMarks(esc(p),piBase+i);
    h=highlightFindInHTML(h,find,nextFi);
-   return `<p data-pi="${i}">${h}</p>`;
+   return `<p data-pi="${piBase+i}">${h}</p>`;
  }).join('');
 }
 function locateFind(){
@@ -3224,7 +3319,8 @@ function buildPages(){
  if(isCanvas()){ buildCanvasPages(true); return; }
  const ch=(b.chapters||[])[reader.chapter]||{title:'',content:''};
  const cols=$('#reader-pagecols');
- cols.innerHTML=chapterHTML(ch,reader.find||'');
+ const _st=reader._anchorStart&&reader._anchorStart.ci===reader.chapter?reader._anchorStart:null;
+ cols.innerHTML=chapterHTML(ch,reader.find||'',_st);
  applyReaderStyle();
  cols.style.transition='none'; cols.style.transform='translateX(0px)';
  afterLayout(()=>{
@@ -3352,7 +3448,7 @@ function updateReaderProgress(){
    const bp=Math.round(pctFromLoc(m.chapter||0,0));
    return `<div class="bm-dot" style="left:${bp}%" title="书签：${esc(m.text||('第'+((m.chapter||0)+1)+'章'))}" data-action="bookmark-go" data-id="${attr(m.id)}"></div>`;
  }).join('');
- b.progress={chapter:reader.chapter,spread:reader.spread,ratio};
+ b.progress={chapter:reader.chapter,spread:reader.spread,ratio,anchor:(b.progress&&b.progress.anchor)};
  b.lastRead=Date.now();
 }
 /* 按全书百分比定位：字数加权反查章 + 章内比例（S5） */
@@ -3374,6 +3470,48 @@ function seekToPercent(pct){
    reader.spread=Math.round(frac*maxSpread); paintSpread(); persistPage();
  });
 }
+/* 当前屏首段的字符偏移：CSS 多列下用 Range 二分找列左边界对应的字，
+   比按页号/比例换算准，换字号、换窗口、单双页切换都不会漂。 */
+function charOffsetAtX(p,bound){
+ const tn=p.firstChild;
+ if(!tn||tn.nodeType!==3) return 0;
+ const len=tn.textContent.length; if(len<2) return 0;
+ const r=document.createRange(); let lo=0,hi=len;
+ while(lo<hi){
+  const mid=(lo+hi)>>1;
+  r.setStart(tn,mid); r.setEnd(tn,mid+1);
+  const rc=r.getBoundingClientRect();
+  if((rc.width<=0&&rc.height<=0)||rc.right<=bound) lo=mid+1; else hi=mid;
+ }
+ return Math.min(len,lo);
+}
+function currentAnchor(){
+ const ci=reader.chapter;
+ if(isScroll()){
+  const strip=$('#reader-pagestrip'); if(!strip) return {ci,pi:0,po:0};
+  const top=strip.getBoundingClientRect().top;
+  const ps=document.querySelectorAll('#reader-pagecols p[data-pi]');
+  for(const p of ps){
+   const r=p.getBoundingClientRect();
+   if(r.bottom<=top+2) continue;
+   const txt=p.textContent||'';
+   const cut=r.height>0?clamp((top-r.top)/r.height,0,1):0;
+   return {ci,pi:Number(p.getAttribute('data-pi'))||0,po:Math.round(txt.length*cut)};
+  }
+  return {ci,pi:0,po:0};
+ }
+ const cols=$('#reader-pagecols'); if(!cols) return {ci,pi:0,po:0};
+ const bound=cols.getBoundingClientRect().left+reader.spread*reader.spreadCount*reader.colStep;
+ const ps=cols.querySelectorAll('p[data-pi]');
+ let best=null;
+ for(const p of ps){
+  const r=p.getBoundingClientRect();
+  if(r.width<=0&&r.height<=0) continue;
+  if(r.right>bound+2){ best=p; break; }
+ }
+ if(!best) return {ci,pi:0,po:0};
+ return {ci,pi:Number(best.getAttribute('data-pi'))||0,po:charOffsetAtX(best,bound)};
+}
 function persistPage(){ /* 翻页后立即落盘：用户随时可能关页面，进度不能靠防抖赌 */
  const b=bookById(reader.id); if(!b) return;
  let ratio;
@@ -3381,7 +3519,9 @@ function persistPage(){ /* 翻页后立即落盘：用户随时可能关页面�
    const strip=$('#reader-pagestrip'); const span=strip?(strip.scrollHeight-strip.clientHeight):0;
    ratio=span>4?clamp(strip.scrollTop/span,0,1):0;
  } else ratio=clamp(reader.spread/Math.max(1,Math.ceil(reader.pages/reader.spreadCount)-1),0,1);
- b.progress={chapter:reader.chapter,spread:reader.spread,ratio};
+ const anchor=currentAnchor();
+ reader._anchorStart=anchor;
+ b.progress={chapter:reader.chapter,spread:reader.spread,ratio,anchor};
  b.lastRead=Date.now();
  save();
 }
@@ -3452,6 +3592,7 @@ function gotoChapter(i,spreadHint){
  try{ WR.tts.stop(); }catch(e){}
  reader.chapter=normCh(i,(b.chapters||[]).length-1);
  reader.spread=spreadHint==='last'?9999:(parseInt(spreadHint,10)||0);
+ reader._anchorStart=null;
  buildPages();
  renderCatalog();
  save();
@@ -5102,7 +5243,7 @@ function openSettings(tab){
    <div class="divider"></div>
    <div style="font-size:13px;font-weight:600;margin-bottom:12px">备份与迁移</div>
    <div style="display:flex;gap:8px;flex-wrap:wrap">
-     <button class="btn btn-soft btn-sm" data-action="export-json">导出完整 JSON</button>
+     <button class="btn btn-soft btn-sm" data-action="export-json">导出备份包</button>
      <button class="btn btn-soft btn-sm" data-action="export-csv">导出书单 CSV</button>
      <button class="btn btn-soft btn-sm" data-action="open-import">导入文件</button>
      <button class="btn btn-ghost btn-sm" data-action="undo-restore" title="撤销上一次 JSON 备份还原，恢复到还原前的书架">撤销上次还原</button>
@@ -5811,36 +5952,30 @@ async function handleFiles(files){
    } else if(/\.(mobi|azw3?|prc)$/.test(name)){
      const e=await readMobi(f);
      addBook({title:e.title,author:e.author,group:dg||'未分组',category:'MOBI',cover:randomCover(),intro:`由本地 MOBI/AZW3「${f.name}」导入，共 ${e.chapters.length} 节（已转为纯文本）。`,chapters:e.chapters}); added++;
-   } else if(name.endsWith('.json')){
-     const j=JSON.parse(await f.text());
+   } else if(name.endsWith('.zip')||name.endsWith('.json')){
+     let j;
+     if(name.endsWith('.zip')){
+       const u=zipUnpack(await f.arrayBuffer());
+       const raw=u['data/backup.json']||Object.keys(u).filter(k=>k.endsWith('.json')).map(k=>u[k])[0];
+       if(!raw) throw new Error('zip 里没有备份 JSON');
+       j=JSON.parse(raw);
+     } else j=JSON.parse(await f.text());
      const isBackup=!Array.isArray(j)&&Array.isArray(j.books);
      /* 兼容手写单本书 {title, chapters:[…]}：包成数组走同一条追加链路 */
      const isSingle=!Array.isArray(j)&&!isBackup&&j&&typeof j==='object'&&Array.isArray(j.chapters);
      const arr=Array.isArray(j)?j:(isBackup?j.books:(isSingle?[j]:[]));
      if(!arr.length) throw new Error('JSON 里没有书籍数据（支持：书籍数组、备份对象 {books:[…]}、单本书 {title,chapters}）');
      if(isBackup){
-       /* 优化10：还原前自动留快照——完整备份是覆盖语义，误还原后可从 IDB 快照回退。
-          快照只存一份（最近一次），不占主数据键；写入失败不影响还原本身。 */
+       /* 导入前留底：快照只存一份（最近一次），写入失败不影响还原本身。 */
        try{ await idbSet('preRestoreSnapshot',JSON.stringify(stateForExport()),FAST_DB); }catch(_){}
-       /* P1 恢复语义：完整备份=「还原」而非「追加」。按 id 去重（同 id 覆盖），并保留本机存储模式，
-          不整体覆盖 settings（避免 internal 标记/目录句柄被旧备份带回）。 */
-       const n=normalize(j);
-       const keepMode=state.settings.storage&&state.settings.storage.mode;
-       const keepAutoSync=state.settings.autoSync;
-       state.settings=n.settings; state.marks=n.marks; state.chats=n.chats;
-       if(keepMode) state.settings.storage.mode=keepMode;
-       if(typeof keepAutoSync==='boolean') state.settings.autoSync=keepAutoSync;
-       (n.groups||[]).forEach(g=>ensureGroup(g));
-       const byId=new Map(state.books.map(b=>[b.id,b]));
-       let restored=0;
-       arr.forEach(x=>{ if(!x||!(x.title||x.chapters)) return;
-         const b=normalize({books:[x]}).books[0]; b.id=x.id||uid(); b.source=x.source||'导入';
-         if(byId.has(b.id)){ const i=state.books.findIndex(y=>y.id===b.id); state.books[i]=b; byId.set(b.id,b); }
-         else { state.books.unshift(b); byId.set(b.id,b); }
-         restored++;
-       });
-       added+=restored;
-       toast('已从备份还原 '+restored+' 本（同 id 覆盖，不重复；密钥需重新填写）');
+       /* 只补不覆盖：书按 id 对齐、进度取新、标注按 id 取新、日账取大、
+          设置只恢复分组与目标，主题字号与密钥不动。同一包导两次结果不变。 */
+       const n=normalize(j), before=state.books.length;
+       const merged=mergeBackupState(state,n);
+       state.books=merged.books; state.marks=merged.marks; state.chats=merged.chats; state.stats=merged.stats;
+       const newly=Math.max(0,state.books.length-before);
+       added+=newly;
+       toast('已合并备份：新增 '+newly+' 本，已有内容与设置未覆盖（密钥需重新填写）');
      } else {
        /* 纯书籍数组：按 书名+字数 判重，避免重复导入同一本 */
        arr.forEach(x=>{ if(!x||!(x.title||x.chapters)) return;
@@ -5955,8 +6090,24 @@ const H={
  'open-import':()=>{ closeMenu(); openImport(); },
  'mobile-search':()=>{ go('search'); setTimeout(()=>{ try{ $('#global-search').focus(); }catch(e){} },50); },
  'load-demo':()=>{ const d=makeDemoBook(); state.books.unshift(d); save(); render(); toast('已添加示例书，点开即可试读'); },
- 'import-pick':(el)=>{ const i=$('#file-input'); i.value=''; i.dataset.kind=el.dataset.kind; i.accept={txt:'.txt,text/plain',epub:'.epub',md:'.md,.markdown,text/markdown',html:'.html,.htm,.xhtml,text/html',docx:'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',fb2:'.fb2,application/xml',mobi:'.mobi,.azw,.azw3,.prc,application/octet-stream',json:'.json,application/json',csv:'.csv,text/csv'}[el.dataset.kind]||''; i.click(); },
- 'export-json':()=>{ download('微信读书个人版-书架-'+fmt(Date.now())+'.json',JSON.stringify(stateForExport(),null,2),'application/json;charset=utf-8'); toast('已导出完整数据（密钥已脱敏，恢复后需重新填写）'); },
+ 'import-pick':(el)=>{ const i=$('#file-input'); i.value=''; i.dataset.kind=el.dataset.kind; i.accept={txt:'.txt,text/plain',epub:'.epub',md:'.md,.markdown,text/markdown',html:'.html,.htm,.xhtml,text/html',docx:'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',fb2:'.fb2,application/xml',mobi:'.mobi,.azw,.azw3,.prc,application/octet-stream',json:'.json,.zip,application/json,application/zip',csv:'.csv,text/csv'}[el.dataset.kind]||''; i.click(); },
+ 'export-json':()=>{
+  const o=stateForExport(), now=new Date().toISOString();
+  const manifest={formatVersion:1,appVersion:APP_VERSION,createdAt:now,
+   counts:{books:(o.books||[]).length,marks:(o.marks||[]).length,days:Object.keys((o.stats&&o.stats.days)||{}).length},
+   includeBooks:true,withSecrets:false};
+  const readme='微信读书个人版 · 备份说明\n'+
+   '一、包里有什么：书架、进度、划线、笔记、统计；密钥已脱敏，章节正文在 data/backup.json 里。\n'+
+   '二、怎么恢复：把本 zip 拖进导入窗口，或选「导入备份」。恢复按 id 合并，只补缺失与较新的内容，不覆盖本机设置。\n'+
+   '三、恢复不了：先确认文件完整；提示损坏或越界路径时不要改动包内容，重新导出一份。';
+  const u8=zipPack([
+   {name:'manifest.json',text:JSON.stringify(manifest,null,2)},
+   {name:'导入说明.txt',text:readme},
+   {name:'data/backup.json',text:JSON.stringify(o,null,2)}
+  ]);
+  download('微信读书个人版-备份-'+stamp()+'.zip',u8,'application/zip');
+  toast('已导出备份包（含说明与清单，密钥已脱敏）');
+ },
  'export-csv':()=>{ download('书单-'+fmt(Date.now())+'.csv','\uFEFF'+bookToCSV(),'text/csv;charset=utf-8'); toast('已导出 CSV 书单'); },
  'export-book-txt':(el)=>{ const b=bookById(el.dataset.id); if(b){ download(safeName(b.title)+'.txt',bookToTxt(b)); toast('已导出 '+b.title); } closeMenu(); },
  'clear-all':async()=>{ const ok=await confirmModal('清空本机数据','将删除书架、进度、划线、对话与设置，以及本机缓存的正文与统计数据。清空后右下角可撤销，也建议先导出 JSON 备份。','确认清空','取消'); if(ok){ pushUndo('清空本机数据');
