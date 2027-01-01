@@ -156,7 +156,8 @@ if (exists('dist')) {
 
 /* 9. 续读锚点回归 */
 for (const [name, rel] of [['续读锚点回归', 'dev/tool/tests/anchor.test.mjs'],
-                          ['备份 zip 与合并回归', 'dev/tool/tests/backup-merge.test.mjs']]) {
+                          ['备份 zip 与合并回归', 'dev/tool/tests/backup-merge.test.mjs'],
+                          ['导入解析与数据目录回归', 'dev/tool/tests/import-relay.test.mjs']]) {
   try {
     const out = execFileSync(process.execPath, [path.join(ROOT, rel)], { encoding: 'utf8', stdio: 'pipe' });
     ok(name + '通过', true, out.trim().split('\n').pop());

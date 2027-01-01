@@ -127,12 +127,32 @@ function serveHtml(res) {
 /* ---------- 数据备份 ---------- */
 function dataFile(key) { return path.join(DATA_DIR, key + '.json'); }
 function ensureDataDir() { fs.mkdirSync(DATA_DIR, { recursive: true }); }
-function writeTokenFile() {
+function bootLog(stage, msg) {
   try {
-    ensureDataDir();
-    fs.writeFileSync(TOKEN_FILE, TOKEN + '\n', { encoding: 'utf8', mode: 0o600 });
-    try { fs.chmodSync(TOKEN_FILE, 0o600); } catch (e) {}
+    const dir = path.join(DATA_DIR, 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'boot.log');
+    const line = new Date().toISOString() + ' [' + stage + '] ' + msg + '\n';
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.writeFileSync(file, '', 'utf8');
+    fs.appendFileSync(file, line, 'utf8');
   } catch (e) {}
+}
+function writeDataMarker() {
+  fs.writeFileSync(path.join(DATA_DIR, '.wr-data'),
+    JSON.stringify({ app: 'weread-personal', kind: 'data', version: VERSION }, null, 2) + '\n', 'utf8');
+}
+function probeDataDir() {
+  ensureDataDir();
+  writeDataMarker();
+  const probe = path.join(DATA_DIR, '.probe-' + process.pid);
+  fs.writeFileSync(probe, 'ok', 'utf8');
+  fs.unlinkSync(probe);
+  bootLog('probe', 'data dir writable: ' + DATA_DIR);
+}
+function writeTokenFile() {
+  ensureDataDir();
+  fs.writeFileSync(TOKEN_FILE, TOKEN + '\n', { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(TOKEN_FILE, 0o600); } catch (e) {}
 }
 function listData() {
   const out = {};
@@ -372,9 +392,14 @@ server.on('error', e => {
   console.error('[ERR] 本机服务启动失败：' + e.message);
   process.exit(1);
 });
-ensureDataDir();
-writeTokenFile();
+try { probeDataDir(); writeTokenFile(); }
+catch (e) {
+  console.error('[ERR] 数据目录不可写：' + e.message + '。把整个文件夹移到可写位置（例如 D 盘）后重试。');
+  process.exit(1);
+}
+bootLog('start', 'relay ' + VERSION + ' on ' + HOST + ':' + PORT);
 server.listen(PORT, HOST, () => {
+  bootLog('listen', 'http://' + HOST + ':' + PORT + '/');
   const html = findHtml();
   console.log('[OK] 微信读书个人版本机服务已启动：http://' + HOST + ':' + PORT + '/');
   console.log('[OK] 主程序：' + (html ? path.basename(html) : '未找到（把 HTML 放到同目录）'));
